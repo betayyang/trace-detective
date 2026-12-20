@@ -60,6 +60,14 @@ export interface CompactSpan {
   eventNames: string[];
 }
 
+export interface TraceIntegritySummary {
+  isComplete: boolean;
+  unexplainedGapMs: number;
+  gapParentService?: string;
+  brokenAsyncOrderIds: string[];
+  warnings: string[];
+}
+
 export interface TraceSummary {
   traceId: string;
   rootService: string;
@@ -69,6 +77,7 @@ export interface TraceSummary {
   errorCount: number;
   services: string[];
   businessKeys: Record<string, string>;
+  integrity: TraceIntegritySummary;
   spans: CompactSpan[];
 }
 

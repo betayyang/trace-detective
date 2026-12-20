@@ -286,6 +286,22 @@ export class TraceStore {
       };
     });
 
+    const completeness = this.inspectTraceCompleteness(traceId);
+    const largestGap = completeness?.unexplainedTimeGaps.reduce<UnexplainedGap | undefined>(
+      (best, g) => (!best || g.gapDurationMs > best.gapDurationMs ? g : best),
+      undefined,
+    );
+    const brokenAsyncOrderIds = Array.from(
+      new Set(
+        (completeness?.asyncBoundaries ?? [])
+          .filter((b) =>
+            spans.some((s) => s.spanId === b.spanId && s.attributes['messaging.traceparent_propagated'] === false),
+          )
+          .map((b) => b.orderId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+
     return {
       traceId,
       rootService: root.serviceName,
@@ -295,6 +311,13 @@ export class TraceStore {
       errorCount: spans.filter((s) => s.status.code === 'ERROR').length,
       services,
       businessKeys,
+      integrity: {
+        isComplete: completeness?.isComplete ?? true,
+        unexplainedGapMs: largestGap?.gapDurationMs ?? 0,
+        gapParentService: largestGap?.parentService,
+        brokenAsyncOrderIds,
+        warnings: completeness?.warnings ?? [],
+      },
       spans: compactSpans,
     };
   }
@@ -410,7 +433,11 @@ export class TraceStore {
         // Avoid flagging root api-gateway solely because its child already reported the same gap
         const childAlreadyCoversWait =
           children.length > 0 && largestGap.dur < s.durationMs * 0.6 && !expectedPeer;
-        if (!childAlreadyCoversWait) {
+        const isRootWrapperWithChildServer =
+          !s.parentSpanId &&
+          s.serviceName === 'api-gateway' &&
+          (childrenByParent.get(s.spanId) ?? []).some((c) => c.durationMs >= s.durationMs * 0.8);
+        if (!childAlreadyCoversWait && !isRootWrapperWithChildServer) {
           unexplainedTimeGaps.push({
             parentSpanId: s.spanId,
             parentService: s.serviceName,

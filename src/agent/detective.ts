@@ -17,18 +17,75 @@ const V1_SYSTEM_PROMPT = `You are TraceDetective, an on-call microservice incide
 Use get_trace and query_service_logs to inspect the OpenTelemetry trace and identify the root cause service.
 Provide a concise diagnosis naming the suspected root cause service, HTTP/error details, and your confidence.`;
 
-const V2_SYSTEM_PROMPT = `You are TraceDetective v2, a disciplined SRE OpenTelemetry root-cause diagnosis agent.
+const V2_SYSTEM_PROMPT = `You are TraceDetective v2, a fast, disciplined SRE OpenTelemetry root-cause agent.
 
-Strict investigation protocol:
-1. Always start by calling get_trace_summary AND inspect_trace_completeness on the ACTIVE trace_id for the current turn.
-2. NEVER blame a parent/caller service if inspect_trace_completeness reports unexplainedTimeGaps or suspectedDroppedDownstream. Instead, immediately call query_service_logs with the business order_id and suspected downstream service name to uncover the dropped tail-sampled failure.
-3. If the primary trace looks OK/green (zero errors) despite a reported failure — or if asyncBoundaries shows messaging.traceparent_propagated=false — immediately call find_related_traces with attr_key="order.id" and the order ID, then summarize the orphan trace and check its logs.
-4. Call get_span_detail only when you need extra attributes for one specific span.
-5. In multi-turn conversations, treat the ACTIVE trace_id stated in the current user turn as authoritative. Do NOT carry over root causes from a different earlier trace_id.
-6. End your response with a clear summary containing:
-   - Suspected root cause service (exact service name, or "none" / "client" if no backend outage)
-   - Failure mechanism (missing span / broken traceparent / concrete error code / healthy)
-   - Recommended fix.`;
+Protocol (strictly follow early-stop rules to minimize latency and tokens):
+1. Call get_trace_summary(ACTIVE_TRACE_ID) FIRST. It already includes a built-in integrity audit: integrity.isComplete, integrity.unexplainedGapMs, integrity.gapParentService, integrity.brokenAsyncOrderIds, and integrity.warnings.
+2. EARLY-STOP: If integrity.isComplete === true AND the summary already reveals the root cause (or healthy / client-400 / clean fallback status), STOP calling tools immediately and write your final diagnosis. Do NOT call query_service_logs, find_related_traces, or get_span_detail unnecessarily.
+3. If integrity.unexplainedGapMs > 0 (dropped downstream span), NEVER blame integrity.gapParentService. Call query_service_logs(order_id=<businessKeys["order.id"]>, level="ERROR") ONCE to reveal the dropped downstream culprit, then immediately answer.
+4. If integrity.brokenAsyncOrderIds is non-empty, call find_related_traces("order.id", order_id) and query_service_logs(order_id=order_id, level="ERROR") in parallel (only call get_trace_summary on the orphan trace if needed), then immediately answer.
+5. In multi-turn sessions, [ACTIVE_TRACE_ID=...] in the current turn is authoritative — never carry over prior-turn root causes.
+
+End concisely with:
+- Suspected root cause service: <exact service name, or "none" / "client">
+- Failure mechanism: <concise error code / dropped span / broken traceparent / healthy>
+- Recommended fix: <1–2 actionable lines>`;
+
+export class ToolLoopGuard {
+  private readonly seenSignatures = new Set<string>();
+  private emptyStreak = 0;
+  public tripped = false;
+
+  checkBeforeCall(toolName: string, rawArgs: string): { blocked: boolean; reason?: string } {
+    const normalized = this.signature(toolName, rawArgs);
+    if (this.seenSignatures.has(normalized)) {
+      this.tripped = true;
+      return {
+        blocked: true,
+        reason: `Duplicate tool call blocked (${toolName}). Stop repeating the same query and switch strategy or synthesize your final answer from existing evidence.`,
+      };
+    }
+    if (this.emptyStreak >= 3) {
+      this.tripped = true;
+      return {
+        blocked: true,
+        reason: `Circuit breaker tripped after ${this.emptyStreak} consecutive empty tool results. Stop guessing and report what evidence is missing or use correlation by order.id.`,
+      };
+    }
+    this.seenSignatures.add(normalized);
+    return { blocked: false };
+  }
+
+  recordResult(content: string): void {
+    try {
+      const parsed = JSON.parse(content) as Record<string, unknown>;
+      const isEmptyLogs = parsed.count === 0 && Array.isArray(parsed.logs) && parsed.logs.length === 0;
+      const isEmptyMatches = Array.isArray(parsed.matches) && parsed.matches.length === 0;
+      if (isEmptyLogs || isEmptyMatches) {
+        this.emptyStreak += 1;
+        return;
+      }
+    } catch {
+      // non-JSON result resets streak
+    }
+    this.emptyStreak = 0;
+  }
+
+  private signature(toolName: string, rawArgs: string): string {
+    try {
+      const obj = rawArgs ? (JSON.parse(rawArgs) as Record<string, unknown>) : {};
+      const sorted = Object.keys(obj)
+        .sort()
+        .reduce<Record<string, unknown>>((acc, k) => {
+          acc[k] = obj[k];
+          return acc;
+        }, {});
+      return `${toolName}:${JSON.stringify(sorted)}`;
+    } catch {
+      return `${toolName}:${rawArgs}`;
+    }
+  }
+}
 
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
@@ -316,6 +373,7 @@ export async function runDiagnosis(
       },
       async (agentSpan) => {
         const sentryTraceId = agentSpan.spanContext().traceId;
+        const loopGuard = mode === 'v2' ? new ToolLoopGuard() : null;
 
         for (let step = 0; step < MAX_AGENT_STEPS; step++) {
           const requestMessages: ChatMessage[] = [
@@ -364,6 +422,31 @@ export async function runDiagnosis(
 
           // Execute requested tool calls sequentially as clean sibling gen_ai.execute_tool spans
           for (const tc of choice.tool_calls) {
+            if (loopGuard) {
+              const guard = loopGuard.checkBeforeCall(tc.function.name, tc.function.arguments);
+              if (guard.blocked) {
+                const blockedPayload = JSON.stringify({
+                  guardrail: 'empty_tool_loop_tripped',
+                  message: guard.reason,
+                });
+                agentSpan.setAttribute('guardrail.empty_tool_loop_tripped', true);
+                toolCalls.push({
+                  id: tc.id,
+                  name: tc.function.name,
+                  args: { _blocked: true },
+                  resultPreview: blockedPayload,
+                  resultBytes: Buffer.byteLength(blockedPayload, 'utf8'),
+                  durationMs: 0,
+                  isError: true,
+                });
+                state.messages.push({
+                  role: 'tool',
+                  tool_call_id: tc.id,
+                  content: blockedPayload,
+                });
+                continue;
+              }
+            }
             const { content, record } = await executeAgentTool({
               toolCallId: tc.id,
               toolName: tc.function.name,
@@ -372,6 +455,7 @@ export async function runDiagnosis(
               agentName,
               sandboxBaseUrl: options?.sandboxBaseUrl,
             });
+            loopGuard?.recordResult(content);
             toolCalls.push(record);
             state.messages.push({
               role: 'tool',

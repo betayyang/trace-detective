@@ -3,6 +3,7 @@ import test from 'node:test';
 import { TraceStore } from '../otel-sandbox/store.js';
 import { SCENARIOS, createSandboxRuntime, triggerScenario } from '../otel-sandbox/scenarios.js';
 import {
+  ToolLoopGuard,
   compactMessagesForNextTurn,
   estimateCostUsd,
   extractOrderId,
@@ -10,27 +11,28 @@ import {
   inferSuspectedService,
 } from '../agent/detective.js';
 
-test('Class A: tail-sampling drop produces unexplained gap and matching error log', async () => {
+test('Class A: tail-sampling drop has no parent spoiler, embeds integrity gap, and hides logs from traceId', async () => {
   const store = new TraceStore();
   const rt = createSandboxRuntime(store);
   const res = await triggerScenario(rt, 'missing-span-payment-timeout');
 
   assert.equal(res.droppedSpanCount, 1, 'payment-service span should be dropped by simulated tail sampler');
-  const completeness = store.inspectTraceCompleteness(res.traceId);
-  assert.ok(completeness, 'completeness report should exist');
-  assert.equal(completeness.isComplete, false, 'trace should be flagged incomplete');
-  assert.ok(completeness.unexplainedTimeGaps.length >= 1, 'should detect unexplained gap');
-  assert.ok(
-    completeness.unexplainedTimeGaps[0].gapDurationMs >= 250,
-    `expected gap >= 250ms, got ${completeness.unexplainedTimeGaps[0].gapDurationMs}ms`,
-  );
-  assert.ok(
-    completeness.suspectedDroppedDownstream.includes('payment-service'),
-    'should identify payment-service as suspected dropped downstream',
-  );
+  const raw = store.getRawTrace(res.traceId);
+  assert.ok(raw);
+  const orderSpans = raw.filter((s) => s.serviceName === 'order-service');
+  assert.ok(orderSpans.every((s) => !s.attributes['rpc.peer.service']), 'order-service must not carry spoiler peer attr');
 
-  const logs = store.queryLogs({ orderId: res.orderId, service: 'payment-service', level: 'ERROR' });
-  assert.ok(logs.length >= 1, 'payment-service error log should still exist via order.id correlation');
+  const summary = store.getTraceSummary(res.traceId);
+  assert.ok(summary);
+  assert.equal(summary.integrity.isComplete, false, 'embedded integrity audit must flag missing span');
+  assert.ok(summary.integrity.unexplainedGapMs >= 250, `expected embedded gap >= 250ms, got ${summary.integrity.unexplainedGapMs}ms`);
+  assert.equal(summary.integrity.gapParentService, 'order-service');
+
+  const traceScopedLogs = store.queryLogs({ traceId: res.traceId, service: 'payment-service' });
+  assert.equal(traceScopedLogs.length, 0, 'legacy payment-service error log should not carry traceId');
+
+  const orderScopedLogs = store.queryLogs({ orderId: res.orderId, service: 'payment-service', level: 'ERROR' });
+  assert.ok(orderScopedLogs.length >= 1, 'payment-service error log must be discoverable via order.id correlation');
 });
 
 test('Class B: broken async traceparent creates green primary trace + disconnected orphan error trace', async () => {
@@ -110,6 +112,21 @@ test('ID extraction and cost estimation helpers work accurately', () => {
   assert.equal(extractTraceId(`check trace ${tid} please`), tid);
   assert.equal(extractOrderId('order ord_1002_456 failed'), 'ord_1002_456');
   assert.ok(estimateCostUsd('qwen3-32b', 10000, 1000) > 0);
+});
+
+test('ToolLoopGuard trips on duplicate call and 3 consecutive empty tool outputs', () => {
+  const dupGuard = new ToolLoopGuard();
+  assert.equal(dupGuard.checkBeforeCall('query_service_logs', '{"service":"foo"}').blocked, false);
+  assert.equal(dupGuard.checkBeforeCall('query_service_logs', '{"service":"foo"}').blocked, true);
+  assert.equal(dupGuard.tripped, true);
+
+  const emptyGuard = new ToolLoopGuard();
+  for (const svc of ['a', 'b', 'c']) {
+    assert.equal(emptyGuard.checkBeforeCall('query_service_logs', JSON.stringify({ service: svc })).blocked, false);
+    emptyGuard.recordResult('{"count":0,"logs":[]}');
+  }
+  assert.equal(emptyGuard.checkBeforeCall('query_service_logs', '{"service":"d"}').blocked, true);
+  assert.equal(emptyGuard.tripped, true);
 });
 
 test('inferSuspectedService prioritizes explicit root cause service over "no outage" disclaimers', () => {

@@ -115,21 +115,21 @@
     <div class="brand"><div class="mark">TD</div> TraceDetective · OpenTelemetry × Sentry Agent Tracing</div>
     <div class="tag">#sentrychallenge</div>
   </div>
-  <h1>Every Tool Returned <span class="green">200 OK</span>.<br/>My Agent Still <span class="red">Guessed 22 Times</span> and Gave Up.</h1>
+  <h1>Every Tool Returned <span class="green">200 OK</span>.<br/>My Agent Still <span class="red">Guessed 25 Times</span> and Gave Up.</h1>
   <div class="cards">
     <div class="card card-bad">
       <div class="card-kicker">● Before · TraceDetective-v1</div>
-      <div class="card-metric">22,923 tokens · FAILED</div>
-      <div class="card-sub">22 blind log calls · 18 empty 21B payloads · 0 errors logged</div>
+      <div class="card-metric">35,717 tokens · 6/12 (50%)</div>
+      <div class="card-sub">25 blind log calls · 13.5s latency · 0 errors logged</div>
     </div>
     <div class="card card-ok">
       <div class="card-kicker">● After · TraceDetective-v2</div>
-      <div class="card-metric">7,898 tokens (-66%) · PASSED</div>
-      <div class="card-sub">6 purposeful calls · orphan trace found · webhook-worker 502</div>
+      <div class="card-metric">5,310 tokens (-85%) · 12/12</div>
+      <div class="card-sub">3 calls · orphan trace found · inventory-worker deadlock</div>
     </div>
   </div>
   <div class="footer">
-    <span><strong>12 OTel scenarios:</strong> 75% → 100% accuracy · -52% avg input tokens · -70% payload</span>
+    <span><strong>12 OTel scenarios:</strong> 50% → 100% accuracy · -78% avg input tokens · -52% P95 latency</span>
     <span>deepseek-v4-flash-0731 · @sentry/node v11</span>
   </div>
 </body>

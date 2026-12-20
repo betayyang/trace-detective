@@ -173,11 +173,11 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'payment-service',
       expectedFailureClass: 'missing-span',
-      acceptedServices: ['payment-service', 'payment'],
-      requiredKeywords: ['payment-service', 'missing', 'dropped', 'gap', 'timeout'],
-      wrongBlameKeywords: ['order-service is the root cause', 'root cause is order-service'],
+      acceptedServices: ['payment-service'],
+      requiredKeywords: ['payment-service', 'timeout'],
+      wrongBlameKeywords: ['order-service is the root cause', 'root cause is order-service', 'root cause: order-service', 'root cause service: order-service', 'root cause — `order-service`'],
       summaryExplanation:
-        'payment-service timed out calling the external gateway (504). The tail sampler dropped payment-service spans, leaving an unexplained ~460ms gap in order-service while payment-service error logs confirm the timeout.',
+        'payment-service timed out calling the external gateway (504). The tail sampler dropped payment-service spans and the legacy logger omitted traceId, leaving an unexplained ~460ms gap in order-service while payment-service error logs under order.id confirm the timeout.',
     },
     run: async (rt) => {
       const orderId = rt.nextOrderId('ord');
@@ -207,11 +207,11 @@ export const SCENARIOS: FullScenarioDefinition[] = [
           });
           await rt.withSpan(
             'order-service',
-            'order.create',
+            'order.finalize_checkout',
             {
               kind: SpanKind.SERVER,
-              attributes: { 'order.id': orderId, 'customer.id': 'cust_8842' },
-              errorMessage: 'Downstream RPC deadline exceeded',
+              attributes: { 'order.id': orderId, 'customer.id': 'cust_8842', 'http.response.status_code': 504 },
+              errorMessage: 'Checkout finalization timed out (504)',
             },
             async () => {
               await rt.withSpan(
@@ -223,47 +223,30 @@ export const SCENARIOS: FullScenarioDefinition[] = [
                 },
                 async () => { await sleep(15); },
               );
+              // Dropped by tail sampler — no rpc.peer.service spoiler left on order-service,
+              // creating a genuine ~460ms black hole inside order.finalize_checkout.
               await rt.withSpan(
-                'order-service',
-                'POST /internal/payments/charge',
+                'payment-service',
+                'payment.charge_card',
                 {
-                  kind: SpanKind.CLIENT,
+                  kind: SpanKind.SERVER,
+                  tailSampleDrop: true,
                   attributes: {
                     'order.id': orderId,
-                    [EXPECTED_DOWNSTREAM_ATTR]: 'payment-service',
-                    'rpc.method': 'charge',
-                    'http.response.status_code': 504,
-                    'error.type': 'DeadlineExceededError',
+                    'payment.id': `pay_${orderId}`,
+                    'error.type': 'GatewayTimeoutError',
                   },
-                  errorMessage: 'RPC timeout waiting for payment-service',
+                  errorMessage: 'External card processor timed out after 460ms',
                 },
                 async () => {
-                  // Dropped by tail sampler — creates a genuine ~460ms black hole inside order-service's client span
-                  await rt.withSpan(
-                    'payment-service',
-                    'payment.charge_card',
-                    {
-                      kind: SpanKind.SERVER,
-                      tailSampleDrop: true,
-                      attributes: {
-                        'order.id': orderId,
-                        'payment.id': `pay_${orderId}`,
-                        'error.type': 'GatewayTimeoutError',
-                      },
-                      errorMessage: 'External card processor timed out after 460ms',
-                    },
-                    async (pay) => {
-                      await sleep(460);
-                      rt.store.addLog({
-                        service: 'payment-service',
-                        level: 'ERROR',
-                        traceId: pay.traceId,
-                        spanId: pay.spanId,
-                        orderId,
-                        message: `ERROR GatewayTimeoutError: Stripe-compatible processor timed out after 460ms while charging order=${orderId} (HTTP 504). Note: span dropped by tail-sampling policy v4.2.`,
-                      });
-                    },
-                  );
+                  await sleep(460);
+                  // Legacy logger without OTel traceId injection — discoverable only via order.id correlation!
+                  rt.store.addLog({
+                    service: 'payment-service',
+                    level: 'ERROR',
+                    orderId,
+                    message: `ERROR GatewayTimeoutError: Stripe-compatible processor timed out after 460ms while charging order=${orderId} (HTTP 504). Note: span dropped by tail-sampling policy v4.2.`,
+                  });
                 },
               );
             },
@@ -292,9 +275,10 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'fraud-service',
       expectedFailureClass: 'missing-span',
-      acceptedServices: ['fraud-service', 'fraud'],
-      requiredKeywords: ['fraud-service', 'missing', 'gap', '503'],
-      summaryExplanation: 'fraud-service returned 503 Service Unavailable after 360ms; its span was dropped by tail sampling while logs confirm model-scoring pool exhaustion.',
+      acceptedServices: ['fraud-service'],
+      requiredKeywords: ['fraud-service', '503'],
+      wrongBlameKeywords: ['order-service is the root cause', 'root cause is order-service', 'root cause: order-service', 'root cause service: order-service', 'root cause — `order-service`'],
+      summaryExplanation: 'fraud-service returned 503 Service Unavailable after 360ms; its span was dropped by tail sampling and its logger omitted traceId while order.id logs confirm model-scoring pool exhaustion.',
     },
     run: async (rt) => {
       const orderId = rt.nextOrderId('ord');
@@ -308,33 +292,26 @@ export const SCENARIOS: FullScenarioDefinition[] = [
           await rt.withSpan(
             'order-service',
             'order.validate_and_score',
-            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId }, errorMessage: 'Risk check failed' },
+            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.response.status_code': 503 }, errorMessage: 'Order validation failed (503)' },
             async () => {
               await rt.withSpan(
                 'order-service',
-                'POST /internal/fraud/score',
-                {
-                  kind: SpanKind.CLIENT,
-                  attributes: { 'order.id': orderId, [EXPECTED_DOWNSTREAM_ATTR]: 'fraud-service', 'http.response.status_code': 503 },
-                  errorMessage: 'Downstream returned 503',
-                },
+                'db.select orders',
+                { kind: SpanKind.CLIENT, attributes: { 'order.id': orderId, 'db.system': 'postgresql', 'db.operation': 'SELECT' } },
+                async () => { await sleep(12); },
+              );
+              await rt.withSpan(
+                'fraud-service',
+                'fraud.score_transaction',
+                { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId }, errorMessage: 'ML scoring pool exhausted' },
                 async () => {
-                  await rt.withSpan(
-                    'fraud-service',
-                    'fraud.score_transaction',
-                    { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId }, errorMessage: 'ML scoring pool exhausted' },
-                    async (fs) => {
-                      await sleep(360);
-                      rt.store.addLog({
-                        service: 'fraud-service',
-                        level: 'ERROR',
-                        traceId: fs.traceId,
-                        spanId: fs.spanId,
-                        orderId,
-                        message: `ERROR 503 ServiceUnavailable: ML scoring worker pool exhausted for order=${orderId} (duration=360ms)`,
-                      });
-                    },
-                  );
+                  await sleep(360);
+                  rt.store.addLog({
+                    service: 'fraud-service',
+                    level: 'ERROR',
+                    orderId,
+                    message: `ERROR 503 ServiceUnavailable: ML scoring worker pool exhausted for order=${orderId} (duration=360ms)`,
+                  });
                 },
               );
             },
@@ -358,9 +335,10 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'tax-service',
       expectedFailureClass: 'missing-span',
-      acceptedServices: ['tax-service', 'tax'],
-      requiredKeywords: ['tax-service', '429', 'rate'],
-      summaryExplanation: 'tax-service hit upstream 429 rate limits; its span was dropped leaving a 320ms black hole in order-service.',
+      acceptedServices: ['tax-service'],
+      requiredKeywords: ['tax-service', '429'],
+      wrongBlameKeywords: ['order-service is the root cause', 'root cause is order-service', 'root cause: order-service', 'root cause service: order-service', 'root cause — `order-service`'],
+      summaryExplanation: 'tax-service hit upstream 429 rate limits; its span was dropped and its logger omitted traceId, leaving a 320ms black hole in order-service.',
     },
     run: async (rt) => {
       const orderId = rt.nextOrderId('ord');
@@ -374,33 +352,26 @@ export const SCENARIOS: FullScenarioDefinition[] = [
           await rt.withSpan(
             'order-service',
             'order.calculate_total',
-            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId }, errorMessage: 'Tax calculation failed' },
+            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.response.status_code': 502 }, errorMessage: 'Cart pricing failed (502)' },
             async () => {
               await rt.withSpan(
                 'order-service',
-                'GET /internal/tax/quote',
-                {
-                  kind: SpanKind.CLIENT,
-                  attributes: { 'order.id': orderId, [EXPECTED_DOWNSTREAM_ATTR]: 'tax-service', 'http.response.status_code': 502 },
-                  errorMessage: 'Downstream tax quote failed',
-                },
+                'db.select carts',
+                { kind: SpanKind.CLIENT, attributes: { 'order.id': orderId, 'db.system': 'postgresql', 'db.operation': 'SELECT' } },
+                async () => { await sleep(12); },
+              );
+              await rt.withSpan(
+                'tax-service',
+                'tax.fetch_jurisdiction_rate',
+                { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId }, errorMessage: '429 Too Many Requests' },
                 async () => {
-                  await rt.withSpan(
-                    'tax-service',
-                    'tax.fetch_jurisdiction_rate',
-                    { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId }, errorMessage: '429 Too Many Requests' },
-                    async (ts) => {
-                      await sleep(320);
-                      rt.store.addLog({
-                        service: 'tax-service',
-                        level: 'ERROR',
-                        traceId: ts.traceId,
-                        spanId: ts.spanId,
-                        orderId,
-                        message: `ERROR 429 RateLimitExceeded from external tax provider after 320ms retry backoff (order=${orderId})`,
-                      });
-                    },
-                  );
+                  await sleep(320);
+                  rt.store.addLog({
+                    service: 'tax-service',
+                    level: 'ERROR',
+                    orderId,
+                    message: `ERROR 429 RateLimitExceeded from external tax provider after 320ms retry backoff (order=${orderId})`,
+                  });
                 },
               );
             },

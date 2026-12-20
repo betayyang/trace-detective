@@ -43,7 +43,7 @@ export function scoreTurn(
   }
 
   const missingKw = requiredKeywords.filter((k) => !lower.includes(k.toLowerCase()));
-  const strictClass = gt.expectedFailureClass === 'broken-async';
+  const strictClass = gt.expectedFailureClass === 'broken-async' || gt.expectedFailureClass === 'missing-span';
   const kwOk = strictClass ? missingKw.length === 0 : (svcMatched || missingKw.length === 0);
   if (missingKw.length > 0 && !kwOk) {
     notes.push(`Missing diagnostic keywords: ${missingKw.join(', ')}`);

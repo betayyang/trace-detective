@@ -43,25 +43,12 @@ export const V2_TOOL_DEFINITIONS: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'get_trace_summary',
-      description: 'Fetch a compact projected summary of an OpenTelemetry trace (strips noisy K8s/SDK metadata to save tokens).',
+      description:
+        'Fetch a compact projected OpenTelemetry trace summary (strips noisy K8s/SDK metadata) WITH built-in integrity audit flags: integrity.isComplete, unexplainedGapMs, gapParentService, brokenAsyncOrderIds, and warnings.',
       parameters: {
         type: 'object',
         properties: {
-          trace_id: { type: 'string', description: 'The OpenTelemetry trace ID to summarize.' },
-        },
-        required: ['trace_id'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'inspect_trace_completeness',
-      description: 'Run structural integrity checks on a trace: detects missing/dropped downstream spans, dangling parentSpanIds, unexplained time black holes, and broken async traceparent propagation.',
-      parameters: {
-        type: 'object',
-        properties: {
-          trace_id: { type: 'string', description: 'The OpenTelemetry trace ID to audit.' },
+          trace_id: { type: 'string', description: 'The OpenTelemetry trace ID to summarize and audit.' },
         },
         required: ['trace_id'],
       },
@@ -101,7 +88,7 @@ export const V2_TOOL_DEFINITIONS: ToolDefinition[] = [
     type: 'function',
     function: {
       name: 'query_service_logs',
-      description: 'Query microservice logs filtered by service, trace_id, order_id (correlates across missing/dropped spans!), or level.',
+      description: 'Query microservice logs filtered by service, trace_id, order_id (correlates across dropped/missing spans and uninjected loggers!), or level.',
       parameters: {
         type: 'object',
         properties: {
