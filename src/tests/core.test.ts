@@ -7,6 +7,7 @@ import {
   estimateCostUsd,
   extractOrderId,
   extractTraceId,
+  inferSuspectedService,
 } from '../agent/detective.js';
 
 test('Class A: tail-sampling drop produces unexplained gap and matching error log', async () => {
@@ -109,4 +110,14 @@ test('ID extraction and cost estimation helpers work accurately', () => {
   assert.equal(extractTraceId(`check trace ${tid} please`), tid);
   assert.equal(extractOrderId('order ord_1002_456 failed'), 'ord_1002_456');
   assert.ok(estimateCostUsd('qwen3-32b', 10000, 1000) > 0);
+});
+
+test('inferSuspectedService prioritizes explicit root cause service over "no outage" disclaimers', () => {
+  const sample = `### Suspected root cause service\n**\`search-service\`**\nNote: this is not a missing span or broken traceparent; no outage outside Redis fallback.`;
+  assert.equal(inferSuspectedService(sample), 'search-service');
+  assert.equal(
+    inferSuspectedService('Root Cause Analysis: payment-service returned 401 InvalidHmacSignature. No outage in order-service.'),
+    'payment-service',
+  );
+  assert.equal(inferSuspectedService('Healthy end-to-end trace with no backend outage.'), 'none');
 });

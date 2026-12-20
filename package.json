@@ -10,6 +10,7 @@
     "check-env": "tsx --import ./src/agent/instrument.ts src/agent/check-env.ts",
     "set-key": "tsx src/agent/set-key.ts",
     "eval": "tsx --import ./src/agent/instrument.ts src/eval/run-eval.ts",
+    "rescore": "tsx src/eval/rescore.ts",
     "export-replay": "tsx src/eval/export-replay.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test src/tests/core.test.ts"

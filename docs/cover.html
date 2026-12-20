@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 1000px;
+      height: 420px;
+      background:
+        radial-gradient(circle at 18% 20%, rgba(34, 197, 94, 0.16), transparent 44%),
+        radial-gradient(circle at 82% 76%, rgba(248, 113, 113, 0.22), transparent 46%),
+        linear-gradient(135deg, #0b0e14 0%, #111827 52%, #0f1320 100%);
+      color: #eef2ff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 34px 44px 30px;
+      overflow: hidden;
+    }
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #c7d2fe;
+      letter-spacing: 0.01em;
+    }
+    .mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: #0b0e14;
+      background: linear-gradient(135deg, #6c8cff, #a78bfa);
+    }
+    .tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #a5b4fc;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      background: rgba(99, 102, 241, 0.12);
+    }
+    h1 {
+      font-size: 40px;
+      line-height: 1.12;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      max-width: 900px;
+      margin-top: 8px;
+    }
+    h1 .green { color: #4ade80; }
+    h1 .red { color: #f87171; }
+    .cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 14px;
+    }
+    .card {
+      border-radius: 12px;
+      padding: 15px 18px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(17, 24, 39, 0.8);
+    }
+    .card-ok { border-color: rgba(74, 222, 128, 0.42); }
+    .card-bad { border-color: rgba(248, 113, 113, 0.48); }
+    .card-kicker {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+    .card-ok .card-kicker { color: #4ade80; }
+    .card-bad .card-kicker { color: #f87171; }
+    .card-metric {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 22px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+    .card-sub {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 4px;
+    }
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #94a3b8;
+      padding-top: 8px;
+    }
+    .footer strong { color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="top-row">
+    <div class="brand"><div class="mark">TD</div> TraceDetective · OpenTelemetry × Sentry Agent Tracing</div>
+    <div class="tag">#sentrychallenge</div>
+  </div>
+  <h1>Every Tool Returned <span class="green">200 OK</span>.<br/>My Agent Still <span class="red">Guessed 22 Times</span> and Gave Up.</h1>
+  <div class="cards">
+    <div class="card card-bad">
+      <div class="card-kicker">● Before · TraceDetective-v1</div>
+      <div class="card-metric">22,923 tokens · FAILED</div>
+      <div class="card-sub">22 blind log calls · 18 empty 21B payloads · 0 errors logged</div>
+    </div>
+    <div class="card card-ok">
+      <div class="card-kicker">● After · TraceDetective-v2</div>
+      <div class="card-metric">7,898 tokens (-66%) · PASSED</div>
+      <div class="card-sub">6 purposeful calls · orphan trace found · webhook-worker 502</div>
+    </div>
+  </div>
+  <div class="footer">
+    <span><strong>12 OTel scenarios:</strong> 75% → 100% accuracy · -52% avg input tokens · -70% payload</span>
+    <span>deepseek-v4-flash-0731 · @sentry/node v11</span>
+  </div>
+</body>
+</html>

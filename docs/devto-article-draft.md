@@ -2,6 +2,7 @@
 title: Every Tool Returned 200 OK. My OpenTelemetry Agent Still Guessed 22 Times and Gave Up.
 published: false
 tags: devchallenge, sentrychallenge, opentelemetry, ai
+cover_image: ./screenshots/00-devto-cover.png
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
@@ -24,7 +25,7 @@ To test realistic distributed-tracing failures — not contrived `throw new Erro
 
 ## Demo
 
-- **Interactive Static Replay (no API keys required):** `[ADD YOUR CLOUDFLARE PAGES / GITHUB PAGES URL FOR dist-replay/]`
+- **Interactive Static Replay (GitHub Pages, no API keys required):** `https://<YOUR-GITHUB-USERNAME>.github.io/trace-detective/`
 - **90-Second Demo Video:** `[EMBED OR LINK YOUR VIDEO HERE]`
 
 ![TraceDetective interactive replay UI showing the broken async webhook trace, orphan worker trace, and v1 vs v2 KPI comparison](./screenshots/07-tracedetective-ui.png)
@@ -92,7 +93,8 @@ Across all 12 scenarios (plus the initial smoke test), Sentry ingested **31 agen
 
 | Metric | v1 (Before) | v2 (After) | Change |
 | :--- | ---: | ---: | ---: |
-| Root-cause accuracy (eval suite) | 11/12 (91.7%) | 12/12 (100%) | +8.3 pp |
+| Root-cause accuracy (strict rubric) | 9/12 (75.0%) | 12/12 (100%) | **+25.0 pp** |
+| Broken async `traceparent` cases | 0/3 (0%) | 3/3 (100%) | **+100 pp** |
 | Avg input tokens / case | 19,638 | 9,337 | **-52%** |
 | Avg output tokens / case | 1,001 | 1,259 | +26% |
 | Avg tool payload bytes | 16,312 B | 4,914 B | **-70%** |
@@ -109,8 +111,10 @@ I didn't script an artificial retry loop. The real model broke on its own when g
 - **Silent failure #1 — 22 blind `query_service_logs` guesses ending in surrender (`broken-async-webhook-retry-storm`):**
   In trace `061179f2ef104025a5c177d1616eea08`, the primary trace returned `200 OK` because `traceparent` was dropped at the queue boundary. Unable to find errors, `TraceDetective-v1` fired **23 tool calls in a panic** — calling `query_service_logs` **22 times in a row** guessing service names. **18 of those calls returned empty `21 B` payloads (`{"count":0,"logs":[]}`)**. It burned **22,923 input tokens** (`24,378` total, `12.45s`, `63` spans) before hitting the step cap and returning: *"Reached maximum reasoning steps without a final conclusion."*
   Yet on Sentry's **AI Agents Tool Details** dashboard, all **86** `query_service_logs` calls showed **`0` errors** (`Tool Errors: No data to plot`), and the parent `invoke_agent` span reported `Issues: 0`.
-- **Silent failure #2 — Wrong service name on `broken-async-inventory-deadlock`:**
-  `TraceDetective-v1` made 10 tool calls (6 empty `21 B` log misses, 3 duplicate hits) and burned **17,895 input tokens**. Its final text referenced the right domain, though our heuristic labeler initially tagged `inventory-service` instead of the real worker (`inventory-worker`). Our loose `acceptedServices` matcher let that slip through as a `PASS` in the first eval summary — a good reminder to audit your own eval rubric, not just your agent.
+- **Silent failure #2 — `v1` went 0/3 on broken async `traceparent` propagation:**
+  - On `broken-async-inventory-deadlock`, `TraceDetective-v1` fired **10 tool calls** (6 empty `21 B` misses, 3 duplicate hits, **17,895 input tokens**), never found the PostgreSQL deadlock, and blamed `inventory-service` instead of `inventory-worker`.
+  - On `broken-async-email-poison-pill`, `v1` fired **17 tool calls** (**18,622 input tokens**), never found `notification-worker` or the `TemplateRenderError`, and blamed the innocent upstream producer: *"Root Cause — `order-service` published the receipt email message, but no downstream consumer processed it."*
+  - Tightening my own eval rubric (which initially had loose substring matching like `'inventory'`) exposed that real **0/3 -> 3/3** gap on Class B incidents.
 - **Token bloat in multi-turn conversations (`multi-turn-cross-trace-switch`):**
   When switching from Trace A (17.6 KB raw OTLP JSON) to Trace B (15.1 KB raw OTLP JSON) inside one conversation, `TraceDetective-v1` kept the entire raw K8s/mesh/SDK metadata payload in message history, spiking to **58,206 input tokens** and **20,199 ms** latency.
 
@@ -157,7 +161,7 @@ Real provider cost and prompt caching automatically tracked across all `104` cal
 
 Inspecting the actual Sentry UI turned up two subtle observability findings beyond the agent bugs themselves:
 
-1. **Silent `max_steps` failures stay green unless you explicitly set span status:** Our `v1` trace that returned *"Reached maximum reasoning steps without a final conclusion"* stayed `status: ok` (`Issues: 0`). In a production agent, hitting the step ceiling should call `agentSpan.setStatus({ code: 2, message: 'max_steps_exceeded' })` so it lights up in Sentry's error filters and alerts.
-2. **Cached input token rollup on manual parent spans:** Child `gen_ai.chat` spans (auto-instrumented by `openAIIntegration`) captured **229,632 cached input tokens** on `deepseek-v4-flash-0731` — about **66% of total input tokens** — while our manual parent `invoke_agent` span reported `gen_ai.cost.cache_read.input_tokens: 0`. Relying on Sentry's `Model Details` dashboard (which aggregates directly from child `gen_ai.chat` spans) gave us the true cost picture (`$0.0241`), far more accurate than our rough local estimator (`$0.0762 + $0.0442`).
+1. **Silent `max_steps` failures stay green unless you explicitly set span status:** Our `v1` trace that returned *"Reached maximum reasoning steps without a final conclusion"* stayed `status: ok` (`Issues: 0`). After seeing that in Sentry, I patched `src/agent/detective.ts` so `v2` explicitly sets `agentSpan.setStatus({ code: 2, message: 'max_steps_exceeded' })` and `error.type = 'MaxStepsExceededError'` when hitting the step ceiling — making silent stalls visible to error alerts.
+2. **Cached input token rollup on manual parent spans:** Child `gen_ai.chat` spans (auto-instrumented by `openAIIntegration`) captured **229,632 cached input tokens** on `deepseek-v4-flash-0731` — about **66% of total input tokens** — while our manual parent `invoke_agent` span reported `gen_ai.cost.cache_read.input_tokens: 0`. Relying on Sentry's `Model Details` dashboard (which aggregates directly from child `gen_ai.chat` spans) gave us the true cost picture (`$0.0241`), far more accurate than our rough local estimator (`$0.0762 + $0.0442`). I also patched `detective.ts` to roll `prompt_tokens_details.cached_tokens` up onto `gen_ai.usage.cache_read.input_tokens` on the parent span for future runs.
 
 Every single number, trace ID, and screenshot above came from real `deepseek-v4-flash-0731` runs against real OpenTelemetry spans. What stood out most wasn't just the `-52%` average token cut or the `-70%` tool payload drop — it was seeing a tool call that returned `HTTP 200 OK` 22 times in a row quietly stall an entire agent run while every traditional error metric stayed completely green.

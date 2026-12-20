@@ -52,6 +52,58 @@ function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
+function formatInlineMarkdown(escapedLine) {
+  return escapedLine
+    .replace(/`([^`]+)`/g, '<code class="md-code">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+
+function renderSafeMarkdown(rawText) {
+  const escaped = esc(rawText || '(empty)');
+  const lines = escaped.split(/\r?\n/);
+  const out = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      out.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    if (/^---+$/.test(trimmed)) {
+      closeList();
+      out.push('<hr class="md-hr" />');
+      continue;
+    }
+    const heading = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (heading) {
+      closeList();
+      out.push(`<div class="md-h">${formatInlineMarkdown(heading[2])}</div>`);
+      continue;
+    }
+    const bullet = trimmed.match(/^(?:[-*]|\d+\.)\s+(.+)$/);
+    if (bullet) {
+      if (!inList) {
+        out.push('<ul class="md-ul">');
+        inList = true;
+      }
+      out.push(`<li>${formatInlineMarkdown(bullet[1])}</li>`);
+      continue;
+    }
+    closeList();
+    out.push(`<p class="md-p">${formatInlineMarkdown(trimmed)}</p>`);
+  }
+  closeList();
+  return out.join('');
+}
+
 function fmtBytes(bytes) {
   if (!Number.isFinite(bytes)) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -266,15 +318,16 @@ function appendAgentResponse(mode, res) {
   const el = document.createElement('div');
   el.className = 'msg';
 
-  const answer = document.createElement('div');
-  answer.className = 'msg-answer';
-  answer.textContent = res.answer || '(empty)';
-  el.appendChild(answer);
-
   const verdict = document.createElement('div');
   verdict.className = 'msg-verdict';
-  verdict.innerHTML = `<span class="metric-chip">culprit: <strong>${esc(res.suspectedService)}</strong></span><span class="metric-chip">turn #${res.turnNumber}</span><span class="metric-chip">in ${res.usage?.inputTokens || 0} / out ${res.usage?.outputTokens || 0}</span>`;
+  const culpritBad = !res.suspectedService || res.suspectedService === 'unknown';
+  verdict.innerHTML = `<span class="metric-chip ${culpritBad ? 'chip-err' : 'chip-ok'}">culprit: <strong>${esc(res.suspectedService)}</strong></span><span class="metric-chip">turn #${res.turnNumber}</span><span class="metric-chip">in ${(res.usage?.inputTokens || 0).toLocaleString()} / out ${(res.usage?.outputTokens || 0).toLocaleString()}</span>`;
   el.appendChild(verdict);
+
+  const answer = document.createElement('div');
+  answer.className = 'msg-answer';
+  answer.innerHTML = renderSafeMarkdown(res.answer || '(empty)');
+  el.appendChild(answer);
 
   if (res.toolCalls?.length) {
     const details = document.createElement('details');
@@ -378,6 +431,8 @@ function loadReplayCase(scenarioId) {
   }
   els.v1Status.textContent = c.v1.passed ? 'Passed' : 'Failed';
   els.v2Status.textContent = c.v2.passed ? 'Passed' : 'Failed';
+  els.v1Thread.scrollTop = 0;
+  els.v2Thread.scrollTop = 0;
   showBanner(`Recorded eval snapshot (${c.scenarioId}) — Ground truth: ${c.groundTruthSummary}`);
 }
 

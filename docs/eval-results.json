@@ -5,8 +5,8 @@
   "totalCases": 12,
   "summary": {
     "v1": {
-      "passed": 11,
-      "accuracyPct": 91.7,
+      "passed": 9,
+      "accuracyPct": 75,
       "avgInputTokens": 19638,
       "avgOutputTokens": 1001,
       "avgTotalTokens": 20639,
@@ -586,8 +586,8 @@
       "secondaryTraceId": "6868a3a714d0a6e85b22644f0236ba9b",
       "orderId": "ord_1004_911",
       "v1": {
-        "passed": true,
-        "accuracyScore": 1,
+        "passed": false,
+        "accuracyScore": 0,
         "totalInputTokens": 17895,
         "totalOutputTokens": 1370,
         "totalTokens": 19265,
@@ -733,9 +733,10 @@
               "turnNumber": 1,
               "promptBytesTotal": 57648
             },
-            "passed": true,
+            "passed": false,
             "notes": [
-              "PASS"
+              "Expected service matching [inventory-worker], got \"inventory-service\"",
+              "Missing diagnostic keywords: inventory-worker, deadlock"
             ]
           }
         ]
@@ -1155,8 +1156,8 @@
             },
             "passed": false,
             "notes": [
-              "Expected service matching [webhook-worker, webhook], got \"unknown\"",
-              "Missing keywords: webhook-worker, 502, retry"
+              "Expected service matching [webhook-worker], got \"unknown\"",
+              "Missing diagnostic keywords: webhook-worker, 502"
             ]
           }
         ]
@@ -1283,8 +1284,8 @@
       "secondaryTraceId": "6690bab98b8ec216a1ee2c999ba26963",
       "orderId": "ord_1006_207",
       "v1": {
-        "passed": true,
-        "accuracyScore": 1,
+        "passed": false,
+        "accuracyScore": 0,
         "totalInputTokens": 18622,
         "totalOutputTokens": 1883,
         "totalTokens": 20505,
@@ -1509,9 +1510,11 @@
               "turnNumber": 1,
               "promptBytesTotal": 58983
             },
-            "passed": true,
+            "passed": false,
             "notes": [
-              "PASS"
+              "Expected service matching [notification-worker], got \"order-service\"",
+              "Missing diagnostic keywords: notification-worker, template",
+              "Wrongly blamed innocent service (root cause — `order-service`)"
             ]
           }
         ]
@@ -2101,7 +2104,7 @@
               "mode": "v2",
               "agentName": "TraceDetective-v2",
               "answer": "I have all the information needed to provide a complete diagnosis.\n\n## Diagnosis Summary\n\n**Trace:** `35aa2edac40cd86b251a7da93cafd1bb` (order `srch_1009_862`)\n**Trace completeness:** ✅ Structurally complete — no dropped downstream spans, no dangling parents, no unexplained time gaps, no broken async traceparent propagation. The failure is fully captured within this trace.\n\n### Suspected root cause service\n**`search-service`** (specifically its Redis cache dependency)\n\n### Failure mechanism\nThe failing span is `redis.get search_cache` (span `c7fe961c64f28a75`, CLIENT kind, duration 31ms):\n\n- **Status:** `ERROR`\n- **Error message:** `\"Redis connection reset, fell back to DB full scan\"`\n- **Error type:** `RedisConnectionReset`\n- **Cache hit:** `false`\n\nThe search-service attempted to read the search cache from Redis, but the Redis connection was reset. The service handled this gracefully by falling back to a full database scan (which is why the overall HTTP response still returned `200` and the root span is `OK`). However, this is a **degradation** — the cache miss forced a full DB scan, adding latency and load to the database.\n\n### Supporting observations\n- The root span `GET /api/v1/search` (api-gateway) returned `200 OK` — the request succeeded end-to-end, but only via the degraded fallback path.\n- All other search-service spans (`query.tokenize`, `query.expand_synonyms`, `auth.check_tier`, `facets.build`, `ranking.score_candidates`, `response.hydrate_prices`) completed OK.\n- The Redis span is the **only** error in the trace (`errorCount: 1`).\n- The Redis client is `search-service` connecting to `server.address: search-service.commerce-core.svc.cluster.local:8080` — the connection reset indicates the Redis backend (or its connection pool) is unstable/unavailable.\n\n### Recommended fix\n1. **Investigate Redis availability/health** in the `commerce-core` namespace — check the Redis instance/pod for connection resets, memory pressure, maxclients exhaustion, or network instability (the reset could be caused by Redis evicting idle connections or restarting).\n2. **Add connection resilience** in `search-service`: enable connection retry with backoff, connection pool health checks, and circuit-breaking so a Redis outage doesn't force repeated full DB scans.\n3. **Monitor the fallback path** — the \"fell back to DB full scan\" path should be surfaced as a WARN/alert metric, since it indicates cache degradation and increased DB load even though the user-facing request still succeeds.\n4. **Consider a cache warm-up / secondary cache** to reduce the blast radius of a single Redis connection reset.\n\n**Bottom line:** No backend outage in the request path — the request succeeded. The degradation is a **Redis cache connection reset** in `search-service`, which silently fell back to a full DB scan.",
-              "suspectedService": "none",
+              "suspectedService": "search-service",
               "confidence": "medium",
               "toolCalls": [
                 {

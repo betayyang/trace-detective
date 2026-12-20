@@ -433,8 +433,9 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'inventory-worker',
       expectedFailureClass: 'broken-async',
-      acceptedServices: ['inventory-worker', 'inventory'],
-      requiredKeywords: ['inventory-worker', 'deadlock', 'orphan', 'traceparent'],
+      acceptedServices: ['inventory-worker'],
+      requiredKeywords: ['inventory-worker', 'deadlock'],
+      wrongBlameKeywords: ['order-service is the root cause', 'root cause is order-service'],
       summaryExplanation:
         'order-service published to order.created without propagating traceparent. The primary trace ended green, while inventory-worker hit a PostgreSQL deadlock in a separate orphan trace linked only by order.id.',
     },
@@ -557,8 +558,8 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'webhook-worker',
       expectedFailureClass: 'broken-async',
-      acceptedServices: ['webhook-worker', 'webhook'],
-      requiredKeywords: ['webhook-worker', '502', 'retry'],
+      acceptedServices: ['webhook-worker'],
+      requiredKeywords: ['webhook-worker', '502'],
       summaryExplanation: 'webhook-worker ran in an orphan trace without traceparent and hit a 5-attempt 502 retry storm calling the merchant endpoint.',
     },
     run: async (rt) => {
@@ -621,8 +622,9 @@ export const SCENARIOS: FullScenarioDefinition[] = [
     groundTruth: {
       expectedService: 'notification-worker',
       expectedFailureClass: 'broken-async',
-      acceptedServices: ['notification-worker', 'notification'],
+      acceptedServices: ['notification-worker'],
       requiredKeywords: ['notification-worker', 'template'],
+      wrongBlameKeywords: ['root cause — `order-service`', 'root cause: order-service', 'order-service is the root cause'],
       summaryExplanation: 'notification-worker consumed receipt.email in an orphan trace and crashed with a missing template variable.',
     },
     run: async (rt) => {

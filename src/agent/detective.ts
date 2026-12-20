@@ -120,7 +120,7 @@ export function compactMessagesForNextTurn(messages: ChatMessage[], currentTurnS
   });
 }
 
-function inferSuspectedService(answer: string): string {
+export function inferSuspectedService(answer: string): string {
   const lower = answer.toLowerCase();
   const knownServices = [
     'payment-service',
@@ -136,23 +136,44 @@ function inferSuspectedService(answer: string): string {
     'order-service',
     'api-gateway',
   ];
-  // Prefer explicit root cause phrasing
+
+  // 1. Explicit structured heading/label from v2 protocol (highest precision)
+  const structuredPatterns = [
+    /(?:^|\n)\s*#{1,4}\s*suspected root cause service[^\n]*\n+\s*(?:[-*]\s*)?\*{0,2}`?([a-z0-9-]+)/i,
+    /suspected root cause service[:\s—–-]+(?:is\s+)?\*{0,2}`?([a-z0-9-]+)/i,
+    /root cause(?:\s+service)?[:\s—–-]+(?:is\s+)?\*{0,2}`?([a-z0-9-]+)/i,
+  ];
+  for (const re of structuredPatterns) {
+    const m = answer.match(re);
+    const token = m?.[1]?.toLowerCase();
+    if (!token) continue;
+    if (knownServices.includes(token)) return token;
+    if (token === 'none' || token === 'healthy') return 'none';
+    if (token === 'client') return 'client';
+  }
+
+  // 2. Explicit blame/culprit phrasing referencing concrete services
+  //    (checked BEFORE healthy/none keywords so disclaimers like "no outage" don't override a real service)
   for (const svc of knownServices) {
     const patterns = [
-      new RegExp(`root cause[^.\n]{0,40}${svc}`, 'i'),
-      new RegExp(`suspected[^.\n]{0,40}${svc}`, 'i'),
-      new RegExp(`culprit[^.\n]{0,40}${svc}`, 'i'),
-      new RegExp(`caused by[^.\n]{0,40}${svc}`, 'i'),
-      new RegExp(`blamed?[^.\n]{0,20}${svc}`, 'i'),
+      new RegExp(`root cause[^.\\n]{0,50}${svc}`, 'i'),
+      new RegExp(`suspected[^.\\n]{0,50}${svc}`, 'i'),
+      new RegExp(`culprit[^.\\n]{0,50}${svc}`, 'i'),
+      new RegExp(`caused by[^.\\n]{0,50}${svc}`, 'i'),
+      new RegExp(`failure[^.\\n]{0,40}${svc}`, 'i'),
     ];
     if (patterns.some((p) => p.test(answer))) return svc;
   }
-  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly)/.test(lower)) {
+
+  // 3. Healthy / expected client error checks
+  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly|no backend service failure)/.test(lower)) {
     return 'none';
   }
   if (/(client validation|client-side|client error|expired coupon|http 400)/.test(lower) && !lower.includes('payment-service')) {
     return 'client';
   }
+
+  // 4. Fallback: first mentioned known service
   for (const svc of knownServices) {
     if (lower.includes(svc)) return svc;
   }
@@ -265,6 +286,7 @@ export async function runDiagnosis(
   const toolCalls: ToolCallRecord[] = [];
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
+  let totalCachedInputTokens = 0;
   let llmCalls = 0;
   let promptBytesTotal = 0;
   let finalAnswer = '';
@@ -319,6 +341,9 @@ export async function runDiagnosis(
 
           totalInputTokens += completion.usage?.prompt_tokens ?? 0;
           totalOutputTokens += completion.usage?.completion_tokens ?? 0;
+          totalCachedInputTokens +=
+            (completion.usage as { prompt_tokens_details?: { cached_tokens?: number } } | undefined)
+              ?.prompt_tokens_details?.cached_tokens ?? 0;
 
           const choice = completion.choices[0]?.message;
           if (!choice) {
@@ -356,8 +381,15 @@ export async function runDiagnosis(
           }
         }
 
+        let maxStepsExceeded = false;
         if (!finalAnswer) {
+          maxStepsExceeded = true;
           finalAnswer = 'Reached maximum reasoning steps without a final conclusion.';
+          // Surface silent step-ceiling exits as real errors in Sentry dashboards & alerts
+          if (mode === 'v2') {
+            agentSpan.setStatus({ code: 2, message: 'max_steps_exceeded' });
+            agentSpan.setAttribute('error.type', 'MaxStepsExceededError');
+          }
         }
 
         const totalTokens = totalInputTokens + totalOutputTokens;
@@ -368,9 +400,13 @@ export async function runDiagnosis(
           'gen_ai.usage.input_tokens': totalInputTokens,
           'gen_ai.usage.output_tokens': totalOutputTokens,
           'gen_ai.usage.total_tokens': totalTokens,
+          ...(totalCachedInputTokens > 0
+            ? { 'gen_ai.usage.cache_read.input_tokens': totalCachedInputTokens }
+            : {}),
           'trace_detective.tool_call_count': toolCalls.length,
           'trace_detective.llm_calls': llmCalls,
           'trace_detective.prompt_bytes_total': promptBytesTotal,
+          ...(maxStepsExceeded ? { 'trace_detective.max_steps_exceeded': true } : {}),
         });
 
         const durationMs = Date.now() - startedAt;

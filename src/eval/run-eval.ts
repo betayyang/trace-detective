@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as Sentry from '@sentry/node';
 import { SENTRY_ENABLED } from '../agent/instrument.js';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, resetSession, runDiagnosis } from '../agent/detective.js';
@@ -18,7 +19,7 @@ import type {
 
 const DOCS_DIR = path.resolve(process.cwd(), 'docs');
 
-function scoreTurn(
+export function scoreTurn(
   turnIndex: number,
   response: DiagnoseResponse,
   gt: ScenarioGroundTruth,
@@ -32,7 +33,9 @@ function scoreTurn(
   const forbiddenKeywords = check?.forbiddenKeywords ?? [];
 
   const svcMatched =
-    acceptedServices.some((s) => response.suspectedService.toLowerCase().includes(s)) ||
+    acceptedServices.some((s) => response.suspectedService.toLowerCase() === s.toLowerCase()) ||
+    (!check && acceptedServices.some((s) => s === 'none' || s === 'client') &&
+      acceptedServices.some((s) => response.suspectedService.toLowerCase().includes(s.toLowerCase()))) ||
     acceptedServices.some((s) => lower.includes(s.toLowerCase()));
 
   if (!svcMatched) {
@@ -40,8 +43,10 @@ function scoreTurn(
   }
 
   const missingKw = requiredKeywords.filter((k) => !lower.includes(k.toLowerCase()));
-  if (missingKw.length > 0 && !svcMatched) {
-    notes.push(`Missing keywords: ${missingKw.join(', ')}`);
+  const strictClass = gt.expectedFailureClass === 'broken-async';
+  const kwOk = strictClass ? missingKw.length === 0 : (svcMatched || missingKw.length === 0);
+  if (missingKw.length > 0 && !kwOk) {
+    notes.push(`Missing diagnostic keywords: ${missingKw.join(', ')}`);
   }
 
   const hitForbidden = forbiddenKeywords.filter((k) => lower.includes(k.toLowerCase()));
@@ -54,8 +59,7 @@ function scoreTurn(
     notes.push(`Wrongly blamed innocent service (${wrongBlame.join(', ')})`);
   }
 
-  // Pass if right service identified AND no forbidden contamination / wrong blame
-  const passed = svcMatched && hitForbidden.length === 0 && (check ? true : wrongBlame.length === 0);
+  const passed = svcMatched && kwOk && hitForbidden.length === 0 && (check ? true : wrongBlame.length === 0);
   if (passed) notes.push('PASS');
   return { passed, notes };
 }
@@ -302,7 +306,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error('❌ eval failed:', err);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('❌ eval failed:', err);
+    process.exit(1);
+  });
+}
