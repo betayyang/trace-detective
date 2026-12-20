@@ -41,14 +41,14 @@ I tested **v1 (Before)** and **v2 (After)** against **12 real-span OpenTelemetry
 
 ## Demo
 
-- **Interactive Static Replay (GitHub Pages, no API keys required):** `https://<YOUR-GITHUB-USERNAME>.github.io/trace-detective/`
+- **Interactive Static Replay (GitHub Pages, no API keys required):** https://betayyang.github.io/trace-detective/
 - **60–90s Demo Video:** `[EMBED OR LINK YOUR VIDEO HERE]`
 
 ![TraceDetective interactive replay UI comparing v1 vs v2 on broken-async-inventory-deadlock](./screenshots/07-tracedetective-ui.png)
 
 ## Code
 
-`[ADD YOUR PUBLIC GITHUB REPO LINK FOR trace-detective]`
+https://github.com/betayyang/trace-detective
 
 No Docker, Kafka, or Jaeger required — runs locally in four commands:
 
