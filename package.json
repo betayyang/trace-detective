@@ -1,0 +1,33 @@
+{
+  "name": "trace-detective",
+  "version": "1.0.0",
+  "description": "OpenTelemetry root-cause diagnosis AI agent instrumented with Sentry Agent Tracing (@sentry/node v11)",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n sandbox,agent -c cyan,green \"npm run dev:sandbox\" \"npm run dev:agent\"",
+    "dev:sandbox": "tsx src/otel-sandbox/server.ts",
+    "dev:agent": "tsx --import ./src/agent/instrument.ts src/agent/server.ts",
+    "check-env": "tsx --import ./src/agent/instrument.ts src/agent/check-env.ts",
+    "eval": "tsx --import ./src/agent/instrument.ts src/eval/run-eval.ts",
+    "export-replay": "tsx src/eval/export-replay.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/tests/core.test.ts"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/resources": "^1.30.0",
+    "@opentelemetry/sdk-trace-base": "^1.30.0",
+    "@opentelemetry/sdk-trace-node": "^1.30.0",
+    "@sentry/node": "^11.28.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.0",
+    "openai": "^4.96.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.0",
+    "concurrently": "^9.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

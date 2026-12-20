@@ -1,0 +1,130 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import {
+  SCENARIOS,
+  createSandboxRuntime,
+  getScenarioGroundTruth,
+  triggerScenario,
+} from './scenarios.js';
+import { TraceStore } from './store.js';
+
+const PORT = Number(process.env.SANDBOX_PORT || 4100);
+const store = new TraceStore();
+const runtime = createSandboxRuntime(store);
+
+const app = express();
+app.use(express.json());
+
+app.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    service: 'otel-sandbox',
+    port: PORT,
+    scenarioCount: SCENARIOS.length,
+    storedTraces: store.listTraceIds().length,
+  });
+});
+
+app.get('/scenarios', (_req: Request, res: Response) => {
+  res.json({
+    scenarios: SCENARIOS.map((s) => s.metadata),
+  });
+});
+
+app.get('/api/eval/ground-truth/:id', (req: Request, res: Response) => {
+  const gt = getScenarioGroundTruth(String(req.params.id));
+  if (!gt) {
+    res.status(404).json({ error: 'Scenario not found' });
+    return;
+  }
+  res.json(gt);
+});
+
+app.post('/scenarios/:id/trigger', async (req: Request, res: Response) => {
+  try {
+    const result = await triggerScenario(runtime, String(req.params.id));
+    res.json(result);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
+app.get('/api/traces', (_req: Request, res: Response) => {
+  res.json({ traces: store.listTraces() });
+});
+
+app.get('/api/traces/search', (req: Request, res: Response) => {
+  const attrKey = String(req.query.attrKey || '').trim();
+  const attrValue = String(req.query.attrValue || '').trim();
+  if (!attrKey || !attrValue) {
+    res.status(400).json({ error: 'attrKey and attrValue query params are required' });
+    return;
+  }
+  const matches = store.findRelatedTracesByAttribute(attrKey, attrValue);
+  res.json({ attrKey, attrValue, matches });
+});
+
+app.get('/api/traces/:traceId', (req: Request, res: Response) => {
+  const traceId = String(req.params.traceId);
+  const raw = store.getRawTrace(traceId);
+  if (!raw) {
+    res.status(404).json({ error: `Trace not found: ${traceId}` });
+    return;
+  }
+  res.json({
+    traceId,
+    spanCount: raw.length,
+    spans: raw,
+  });
+});
+
+app.get('/api/traces/:traceId/summary', (req: Request, res: Response) => {
+  const traceId = String(req.params.traceId);
+  const summary = store.getTraceSummary(traceId);
+  if (!summary) {
+    res.status(404).json({ error: `Trace not found: ${traceId}` });
+    return;
+  }
+  res.json(summary);
+});
+
+app.get('/api/traces/:traceId/completeness', (req: Request, res: Response) => {
+  const traceId = String(req.params.traceId);
+  const report = store.inspectTraceCompleteness(traceId);
+  if (!report) {
+    res.status(404).json({ error: `Trace not found: ${traceId}` });
+    return;
+  }
+  res.json(report);
+});
+
+app.get('/api/traces/:traceId/spans/:spanId', (req: Request, res: Response) => {
+  const traceId = String(req.params.traceId);
+  const spanId = String(req.params.spanId);
+  const span = store.getSpanDetail(traceId, spanId);
+  if (!span) {
+    res.status(404).json({ error: `Span not found: ${spanId} in trace ${traceId}` });
+    return;
+  }
+  res.json(span);
+});
+
+app.get('/api/logs', (req: Request, res: Response) => {
+  const logs = store.queryLogs({
+    service: req.query.service ? String(req.query.service) : undefined,
+    traceId: req.query.traceId ? String(req.query.traceId) : undefined,
+    orderId: req.query.orderId ? String(req.query.orderId) : undefined,
+    level: req.query.level ? String(req.query.level) : undefined,
+    limit: req.query.limit ? Number(req.query.limit) : undefined,
+  });
+  res.json({ count: logs.length, logs });
+});
+
+app.post('/api/reset', (_req: Request, res: Response) => {
+  store.clear();
+  res.json({ ok: true });
+});
+
+app.listen(PORT, () => {
+  console.log(`[otel-sandbox] listening on http://localhost:${PORT} (${SCENARIOS.length} scenarios loaded, NO Sentry in this process)`);
+});

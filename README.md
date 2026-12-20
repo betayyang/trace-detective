@@ -1,0 +1,65 @@
+# TraceDetective
+
+An OpenTelemetry root-cause diagnosis AI agent instrumented with **Sentry Agent Tracing (`@sentry/node` v11)** — built for the [DEV.to Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).
+
+> *Observability for an Observability Agent:* We run a real OpenTelemetry microservice sandbox, ask an open-weight AI agent (`qwen3-32b` via Alibaba Bailian's OpenAI-compatible API) to diagnose subtle distributed-tracing failures, and use Sentry's **AI Agents**, **AI Spans**, and **Conversations** views to catch where the agent confidently blamed the wrong service and burned unnecessary tokens.
+
+## Architecture
+
+Two intentionally isolated Node.js processes prevent OpenTelemetry `TracerProvider` collisions:
+
+1. **`otel-sandbox` (port `4100`)** — Pure `@opentelemetry/sdk-trace-node` microservice simulator (`api-gateway`, `order-service`, `payment-service`, `inventory-worker`, `refund-service`, `webhook-worker`, etc.) exporting real spans to an in-memory OTLP store with **no Sentry SDK loaded**.
+2. **`agent-server` (port `4200`)** — Initializes `@sentry/node` v11 (`tracesSampleRate: 1.0`) first via `--import ./src/agent/instrument.ts`, runs `TraceDetective-v1` (Before) vs `TraceDetective-v2` (After), tracks multi-turn sessions with `Sentry.setConversationId()`, and serves the interactive comparison Web UI.
+
+## Three Core Failure Classes (12 Benchmark Scenarios)
+
+| Class | Failure Mechanism | Why v1 Fails (All HTTP 200 Tool Responses!) | How v2 Fixes It |
+| :--- | :--- | :--- | :--- |
+| **A · Missing Span** | Tail sampler drops a failing downstream span (`payment-service`, `fraud-service`, `tax-service`) | `get_trace` returns `200 OK`; v1 blames the innocent parent `order-service` | `inspect_trace_completeness` flags unexplained time black holes and correlates `query_service_logs` by `order.id` |
+| **B · Broken Async** | Producer drops W3C `traceparent`; consumer runs in a disconnected orphan trace | Primary trace looks completely green (`0` errors) | `find_related_traces("order.id", ...)` discovers the orphan error trace |
+| **C · Multi-Turn Conversations** | Two verbose traces investigated inside one conversation session | Raw OTLP JSON bloats prompt tokens and risks cross-trace contamination | Compact span summary (`-70%+` bytes), prior-turn tool output compaction, and explicit active `trace_id` anchoring |
+| **D · Healthy Controls** | Healthy checkout, client `400` validation, graceful cache-miss fallback | Verifies the agent doesn't hallucinate outages | Distinguishes expected behavior from real backend failures |
+
+## Quick Start
+
+```bash
+npm install
+cp .env.example .env
+# Fill SENTRY_DSN and DASHSCOPE_API_KEY in .env
+
+# 1. Verify available open-weight models + send 1 smoke trace to Sentry
+npm run check-env
+
+# 2. Run both isolated processes (sandbox :4100 + agent UI :4200)
+npm run dev
+
+# 3. Run the 12-scenario benchmark (saves docs/eval-results.json, eval-summary.md, replay-data.json)
+npm run eval
+
+# 4. Bundle zero-backend static replay site into dist-replay/
+npm run export-replay
+```
+
+## Verification & Tests
+
+```bash
+npm run typecheck
+npm test
+```
+
+## Sentry Agent Tracing Hierarchy
+
+Every request produces a clean sibling waterfall under `gen_ai.invoke_agent`:
+
+```text
+HTTP POST /api/compare
+└── invoke_agent TraceDetective-v2 (gen_ai.invoke_agent)
+    ├── chat qwen3-32b (gen_ai.chat)               # auto-instrumented by openAIIntegration
+    ├── execute_tool get_trace_summary (gen_ai.execute_tool)
+    ├── execute_tool inspect_trace_completeness (gen_ai.execute_tool)
+    ├── chat qwen3-32b (gen_ai.chat)
+    ├── execute_tool query_service_logs (gen_ai.execute_tool)
+    └── chat qwen3-32b (gen_ai.chat)
+```
+
+Multi-turn follow-ups share the same `gen_ai.conversation.id` via `Sentry.setConversationId(sessionId)`.

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TraceDetective — OpenTelemetry Agent Traced with Sentry</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">TD</div>
+      <div>
+        <div class="brand-title">TraceDetective</div>
+        <div class="brand-sub">OpenTelemetry Diagnosis Agent · Traced with Sentry Agent Tracing</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span id="replayBadge" class="pill pill-amber hidden">Replay Mode</span>
+      <span id="sentryBadge" class="pill pill-muted">Sentry: checking…</span>
+      <span id="modelBadge" class="pill pill-muted">Model: —</span>
+      <label class="sr-only" for="scenarioSelect">Choose scenario</label>
+      <select id="scenarioSelect" class="control-select"></select>
+      <button id="triggerOnlyBtn" type="button" class="btn btn-secondary">Generate Trace</button>
+      <button id="compareBtn" type="button" class="btn btn-primary">Trigger &amp; Compare v1 vs v2</button>
+    </div>
+  </header>
+
+  <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+  <main class="workspace">
+    <!-- Left Pane: Real OTel Waterfall & Logs -->
+    <section class="panel panel-trace" aria-labelledby="traceHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="traceHeading">Live OpenTelemetry Trace Waterfall</h2>
+          <p id="traceMeta" class="panel-sub">Select a scenario and trigger a trace to inspect real OTel spans.</p>
+        </div>
+        <div id="payloadBadge" class="payload-compare hidden"></div>
+      </div>
+
+      <div id="completenessAlert" class="alert-box hidden"></div>
+
+      <div id="primaryWaterfall" class="waterfall-container">
+        <div class="empty-state">
+          <div class="empty-title">No trace loaded yet</div>
+          <p>Click <strong>Trigger &amp; Compare v1 vs v2</strong> to emit real OpenTelemetry spans from the isolated <code>otel-sandbox</code> process.</p>
+        </div>
+      </div>
+
+      <div id="relatedTracesContainer" class="related-container hidden"></div>
+
+      <details class="logs-drawer" id="logsDrawer">
+        <summary>Service Logs <span id="logsCount" class="badge-inline">0</span></summary>
+        <div id="logsList" class="logs-list"></div>
+      </details>
+    </section>
+
+    <!-- Right Pane: v1 vs v2 Diagnosis Comparison & Multi-Turn Chat -->
+    <section class="panel panel-agents" aria-labelledby="compareHeading">
+      <div class="panel-head">
+        <div>
+          <h2 id="compareHeading">Agent Comparison: v1 (Before) vs v2 (After)</h2>
+          <p class="panel-sub">Same open-weight model, same OTel failure — separated by Sentry Agent Tracing findings.</p>
+        </div>
+        <button id="resetSessionBtn" type="button" class="btn btn-ghost">Reset Chat</button>
+      </div>
+
+      <div id="kpiStrip" class="kpi-strip hidden"></div>
+
+      <div class="compare-grid">
+        <article class="agent-col agent-v1">
+          <header class="agent-col-head">
+            <div>
+              <span class="agent-tag tag-v1">v1 · BEFORE</span>
+              <span class="agent-name">TraceDetective-v1</span>
+            </div>
+            <span id="v1Status" class="col-status">Idle</span>
+          </header>
+          <div class="agent-meta-note">Raw verbose OTLP JSON · No completeness check · No order.id cross-trace search</div>
+          <div id="v1Metrics" class="metrics-row"></div>
+          <div id="v1Thread" class="thread"></div>
+        </article>
+
+        <article class="agent-col agent-v2">
+          <header class="agent-col-head">
+            <div>
+              <span class="agent-tag tag-v2">v2 · AFTER</span>
+              <span class="agent-name">TraceDetective-v2</span>
+            </div>
+            <span id="v2Status" class="col-status">Idle</span>
+          </header>
+          <div class="agent-meta-note">Compact summary · Completeness audit · Cross-trace search · Turn compaction</div>
+          <div id="v2Metrics" class="metrics-row"></div>
+          <div id="v2Thread" class="thread"></div>
+        </article>
+      </div>
+
+      <footer class="composer">
+        <div id="followUpChips" class="chips"></div>
+        <form id="followUpForm" class="composer-row">
+          <label class="sr-only" for="followUpInput">Follow-up question</label>
+          <input
+            id="followUpInput"
+            type="text"
+            class="composer-input"
+            placeholder="Ask a multi-turn follow-up (logged to Sentry Conversations)…"
+            autocomplete="off"
+          />
+          <button id="sendFollowUpBtn" type="submit" class="btn btn-primary">Send to Both</button>
+        </form>
+      </footer>
+    </section>
+  </main>
+
+  <dialog id="spanDialog" class="span-dialog">
+    <div class="dialog-head">
+      <h3 id="spanDialogTitle">Span Detail</h3>
+      <button id="spanDialogClose" type="button" class="btn btn-ghost">Close</button>
+    </div>
+    <pre id="spanDialogBody" class="dialog-code"></pre>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

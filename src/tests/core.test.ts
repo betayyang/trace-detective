@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { TraceStore } from '../otel-sandbox/store.js';
+import { SCENARIOS, createSandboxRuntime, triggerScenario } from '../otel-sandbox/scenarios.js';
+import {
+  compactMessagesForNextTurn,
+  estimateCostUsd,
+  extractOrderId,
+  extractTraceId,
+} from '../agent/detective.js';
+
+test('Class A: tail-sampling drop produces unexplained gap and matching error log', async () => {
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  const res = await triggerScenario(rt, 'missing-span-payment-timeout');
+
+  assert.equal(res.droppedSpanCount, 1, 'payment-service span should be dropped by simulated tail sampler');
+  const completeness = store.inspectTraceCompleteness(res.traceId);
+  assert.ok(completeness, 'completeness report should exist');
+  assert.equal(completeness.isComplete, false, 'trace should be flagged incomplete');
+  assert.ok(completeness.unexplainedTimeGaps.length >= 1, 'should detect unexplained gap');
+  assert.ok(
+    completeness.unexplainedTimeGaps[0].gapDurationMs >= 250,
+    `expected gap >= 250ms, got ${completeness.unexplainedTimeGaps[0].gapDurationMs}ms`,
+  );
+  assert.ok(
+    completeness.suspectedDroppedDownstream.includes('payment-service'),
+    'should identify payment-service as suspected dropped downstream',
+  );
+
+  const logs = store.queryLogs({ orderId: res.orderId, service: 'payment-service', level: 'ERROR' });
+  assert.ok(logs.length >= 1, 'payment-service error log should still exist via order.id correlation');
+});
+
+test('Class B: broken async traceparent creates green primary trace + disconnected orphan error trace', async () => {
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  const res = await triggerScenario(rt, 'broken-async-inventory-deadlock');
+
+  assert.equal(res.asyncBroken, true);
+  assert.ok(res.secondaryTraceId && res.secondaryTraceId !== res.traceId, 'orphan trace must have distinct traceId');
+
+  const primary = store.getTraceSummary(res.traceId);
+  assert.ok(primary);
+  assert.equal(primary.errorCount, 0, 'primary trace should look completely healthy (0 errors)');
+
+  const completeness = store.inspectTraceCompleteness(res.traceId);
+  assert.ok(completeness);
+  assert.equal(completeness.isComplete, false, 'missing traceparent should trigger warning');
+
+  const related = store.findRelatedTracesByAttribute('order.id', res.orderId);
+  assert.equal(related.length, 2, 'order.id should correlate primary and orphan traces');
+  const orphan = related.find((m) => m.traceId === res.secondaryTraceId);
+  assert.ok(orphan?.hasErrors, 'orphan trace must contain the deadlock error');
+  assert.equal(orphan?.isAsyncOrphan, true);
+  assert.ok(orphan?.errorServices.includes('inventory-worker'));
+});
+
+test('Class C: compact summary strips >70% payload bloat compared to raw OTLP JSON', async () => {
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  const res = await triggerScenario(rt, 'multi-turn-checkout-then-refund');
+
+  const raw = store.getRawTrace(res.traceId);
+  const summary = store.getTraceSummary(res.traceId);
+  assert.ok(raw && summary);
+  const rawBytes = Buffer.byteLength(JSON.stringify(raw), 'utf8');
+  const summaryBytes = Buffer.byteLength(JSON.stringify(summary), 'utf8');
+
+  assert.ok(rawBytes > 8000, `expected verbose raw OTLP > 8KB, got ${rawBytes}`);
+  const reduction = 1 - summaryBytes / rawBytes;
+  assert.ok(reduction > 0.7, `expected >70% reduction, got ${(reduction * 100).toFixed(1)}%`);
+});
+
+test('All 12 scenarios exist and healthy control passes completeness', async () => {
+  assert.equal(SCENARIOS.length, 12);
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  const res = await triggerScenario(rt, 'healthy-checkout');
+  const completeness = store.inspectTraceCompleteness(res.traceId);
+  assert.ok(completeness);
+  assert.equal(completeness.isComplete, true);
+  assert.equal(store.getTraceSummary(res.traceId)?.errorCount, 0);
+});
+
+test('v2 message compaction shrinks prior-turn tool output without touching current turn', () => {
+  const bigPayload = JSON.stringify({
+    traceId: 'a'.repeat(32),
+    spanCount: 14,
+    isComplete: false,
+    suspectedDroppedDownstream: ['payment-service'],
+    padding: 'x'.repeat(2000),
+  });
+  const msgs = [
+    { role: 'user' as const, content: 'Inspect trace A' },
+    { role: 'tool' as const, tool_call_id: 'call_1', content: bigPayload },
+    { role: 'assistant' as const, content: 'Done.' },
+    { role: 'user' as const, content: 'Now inspect trace B' },
+    { role: 'tool' as const, tool_call_id: 'call_2', content: bigPayload },
+  ];
+  const compacted = compactMessagesForNextTurn(msgs, 3);
+  assert.ok(String(compacted[1].content).startsWith('[compacted prior-turn tool output;'));
+  assert.ok(String(compacted[1].content).includes('payment-service'));
+  assert.equal(compacted[4].content, bigPayload, 'current turn tool output must remain intact');
+});
+
+test('ID extraction and cost estimation helpers work accurately', () => {
+  const tid = '0123456789abcdef0123456789abcdef';
+  assert.equal(extractTraceId(`check trace ${tid} please`), tid);
+  assert.equal(extractOrderId('order ord_1002_456 failed'), 'ord_1002_456');
+  assert.ok(estimateCostUsd('qwen3-32b', 10000, 1000) > 0);
+});
