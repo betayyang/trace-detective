@@ -456,7 +456,14 @@ async function init() {
     const loadedReplay = await loadReplayIfAvailable();
     if (!loadedReplay) {
       showBanner('Backend API unreachable and no replay-data.json found.', true);
+      return;
     }
+    els.scenarioSelect.addEventListener('change', () => {
+      loadReplayCase(els.scenarioSelect.value);
+    });
+    els.compareBtn.addEventListener('click', () => {
+      loadReplayCase(els.scenarioSelect.value);
+    });
     return;
   }
 

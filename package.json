@@ -8,6 +8,7 @@
     "dev:sandbox": "tsx src/otel-sandbox/server.ts",
     "dev:agent": "tsx --import ./src/agent/instrument.ts src/agent/server.ts",
     "check-env": "tsx --import ./src/agent/instrument.ts src/agent/check-env.ts",
+    "set-key": "tsx src/agent/set-key.ts",
     "eval": "tsx --import ./src/agent/instrument.ts src/eval/run-eval.ts",
     "export-replay": "tsx src/eval/export-replay.ts",
     "typecheck": "tsc --noEmit",
