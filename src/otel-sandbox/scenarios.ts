@@ -19,7 +19,7 @@ import type {
 } from '../shared/types.js';
 import {
   ASYNC_DESTINATION_ATTR,
-  EXPECTED_DOWNSTREAM_ATTR,
+  EXPECTED_DOWNSTREAM_ATTRS,
   InMemoryOtlpExporter,
   TAIL_SAMPLE_DROP_ATTR,
   TraceStore,
@@ -79,6 +79,8 @@ class ScenarioRuntime {
       parentContext?: ReturnType<typeof context.active>;
       tailSampleDrop?: boolean;
       errorMessage?: string;
+      /** OTel span links, e.g. a consumer linking back to the producer's creation context */
+      links?: Array<{ traceId: string; spanId: string }>;
     },
     fn: (spanCtx: { spanId: string; traceId: string; addEvent: (name: string, attrs?: Record<string, AttributeValue>) => void }) => Promise<T>,
   ): Promise<T> {
@@ -92,7 +94,13 @@ class ScenarioRuntime {
 
     return tracer.startActiveSpan(
       spanName,
-      { kind: options.kind ?? SpanKind.INTERNAL, attributes: attrs },
+      {
+        kind: options.kind ?? SpanKind.INTERNAL,
+        attributes: attrs,
+        ...(options.links?.length
+          ? { links: options.links.map((l) => ({ context: { traceId: l.traceId, spanId: l.spanId, traceFlags: 1 } })) }
+          : {}),
+      },
       parent,
       async (span) => {
         const sc = span.spanContext();
@@ -137,8 +145,7 @@ async function emitExtraBackgroundSpans(
         kind: step.peer ? SpanKind.CLIENT : SpanKind.INTERNAL,
         attributes: {
           'order.id': orderId,
-          'span.local_work': !step.peer,
-          ...(step.peer ? { [EXPECTED_DOWNSTREAM_ATTR]: step.peer } : {}),
+          ...(step.peer ? { [EXPECTED_DOWNSTREAM_ATTRS[0]]: step.peer } : {}),
           ...(step.attrs ?? {}),
         },
       },
@@ -223,8 +230,10 @@ export const SCENARIOS: FullScenarioDefinition[] = [
                 },
                 async () => { await sleep(15); },
               );
-              // Dropped by tail sampler — no rpc.peer.service spoiler left on order-service,
-              // creating a genuine ~460ms black hole inside order.finalize_checkout.
+              // Dropped by tail sampler — order-service's legacy HTTP client is not instrumented (no CLIENT span),
+              // so the only trace evidence of the lost payment-service span is a ~460ms gap inside
+              // order.finalize_checkout. (Partial traces like this happen when tail sampling runs on
+              // collectors without trace-ID-aware load balancing, so each one decides independently.)
               await rt.withSpan(
                 'payment-service',
                 'payment.charge_card',
@@ -245,7 +254,7 @@ export const SCENARIOS: FullScenarioDefinition[] = [
                     service: 'payment-service',
                     level: 'ERROR',
                     orderId,
-                    message: `ERROR GatewayTimeoutError: Stripe-compatible processor timed out after 460ms while charging order=${orderId} (HTTP 504). Note: span dropped by tail-sampling policy v4.2.`,
+                    message: `ERROR GatewayTimeoutError: Stripe-compatible processor timed out after 460ms while charging order=${orderId} (HTTP 504).`,
                   });
                 },
               );
@@ -441,7 +450,6 @@ export const SCENARIOS: FullScenarioDefinition[] = [
                     'messaging.system': 'rabbitmq',
                     [ASYNC_DESTINATION_ATTR]: 'order.created',
                     'messaging.operation': 'publish',
-                    'messaging.traceparent_propagated': false,
                   },
                 },
                 async (pub) => {
@@ -474,7 +482,6 @@ export const SCENARIOS: FullScenarioDefinition[] = [
             'messaging.system': 'rabbitmq',
             [ASYNC_DESTINATION_ATTR]: 'order.created',
             'messaging.operation': 'process',
-            'messaging.traceparent_propagated': false,
           },
           errorMessage: 'Stock reservation failed after deadlock',
         },
@@ -548,7 +555,7 @@ export const SCENARIOS: FullScenarioDefinition[] = [
             'publish webhook.dispatch',
             {
               kind: SpanKind.PRODUCER,
-              attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'webhook.dispatch', 'messaging.traceparent_propagated': false },
+              attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'webhook.dispatch' },
             },
             async () => { await sleep(15); },
           );
@@ -611,7 +618,7 @@ export const SCENARIOS: FullScenarioDefinition[] = [
           await rt.withSpan(
             'order-service',
             'publish receipt.email',
-            { kind: SpanKind.PRODUCER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'receipt.email', 'messaging.traceparent_propagated': false } },
+            { kind: SpanKind.PRODUCER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'receipt.email' } },
             async () => { await sleep(10); },
           );
         },
@@ -938,8 +945,8 @@ export const SCENARIOS: FullScenarioDefinition[] = [
           await rt.withSpan('payment-service', 'payment.charge', { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.response.status_code': 200 } }, async () => {
             await sleep(18);
           });
-          await rt.withSpan('order-service', 'publish order.created', { kind: SpanKind.PRODUCER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'order.created', 'messaging.traceparent_propagated': true } }, async () => {
-            await rt.withSpan('inventory-worker', 'consume order.created', { kind: SpanKind.CONSUMER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'order.created', 'messaging.traceparent_propagated': true } }, async () => {
+          await rt.withSpan('order-service', 'publish order.created', { kind: SpanKind.PRODUCER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'order.created' } }, async () => {
+            await rt.withSpan('inventory-worker', 'consume order.created', { kind: SpanKind.CONSUMER, attributes: { 'order.id': orderId, [ASYNC_DESTINATION_ATTR]: 'order.created' } }, async () => {
               await sleep(12);
             });
           });

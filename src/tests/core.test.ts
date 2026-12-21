@@ -20,7 +20,15 @@ test('Class A: tail-sampling drop has no parent spoiler, embeds integrity gap, a
   const raw = store.getRawTrace(res.traceId);
   assert.ok(raw);
   const orderSpans = raw.filter((s) => s.serviceName === 'order-service');
-  assert.ok(orderSpans.every((s) => !s.attributes['rpc.peer.service']), 'order-service must not carry spoiler peer attr');
+  assert.ok(
+    orderSpans.every((s) => !s.attributes['server.service.name'] && !s.attributes['peer.service']),
+    'order-service must not name the dropped downstream peer',
+  );
+  const paymentLogs = store.queryLogs({ orderId: res.orderId, service: 'payment-service' });
+  assert.ok(
+    paymentLogs.every((l) => !/tail-sampl|span dropped/i.test(l.message)),
+    'log text must not announce that the span was dropped',
+  );
 
   const summary = store.getTraceSummary(res.traceId);
   assert.ok(summary);
@@ -49,7 +57,10 @@ test('Class B: broken async traceparent creates green primary trace + disconnect
 
   const completeness = store.inspectTraceCompleteness(res.traceId);
   assert.ok(completeness);
-  assert.equal(completeness.isComplete, false, 'missing traceparent should trigger warning');
+  assert.equal(completeness.isComplete, false, 'producer with no consumer and no link back must be flagged');
+  const producer = completeness.asyncBoundaries.find((b) => b.destination === 'order.created');
+  assert.equal(producer?.consumerResolution, 'unresolved');
+  assert.deepEqual(primary.integrity.brokenAsyncOrderIds, [res.orderId]);
 
   const related = store.findRelatedTracesByAttribute('order.id', res.orderId);
   assert.equal(related.length, 2, 'order.id should correlate primary and orphan traces');
@@ -83,7 +94,45 @@ test('All 12 scenarios exist and healthy control passes completeness', async () 
   const completeness = store.inspectTraceCompleteness(res.traceId);
   assert.ok(completeness);
   assert.equal(completeness.isComplete, true);
+  assert.equal(completeness.asyncBoundaries.length, 1, 'only the PRODUCER span is an async boundary');
+  assert.equal(completeness.asyncBoundaries[0].consumerResolution, 'in-trace');
   assert.equal(store.getTraceSummary(res.traceId)?.errorCount, 0);
+});
+
+test('No scenario emits a fault label: detection must come from span structure', async () => {
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  for (const sc of SCENARIOS) {
+    await triggerScenario(rt, sc.metadata.id);
+  }
+  const forbidden = ['messaging.traceparent_propagated', 'span.local_work', 'rpc.peer.service', '_sim.tail_sample_drop'];
+  for (const { traceId } of store.listTraces()) {
+    for (const span of store.getRawTrace(traceId) ?? []) {
+      for (const key of forbidden) {
+        assert.equal(span.attributes[key], undefined, `${span.serviceName}/${span.name} leaks ${key}`);
+      }
+    }
+  }
+});
+
+test('Producer whose consumer starts a new trace WITH a span link back is resolved, not broken', () => {
+  const store = new TraceStore();
+  const base = {
+    status: { code: 'OK' as const },
+    resourceAttributes: {},
+    events: [],
+  };
+  store.addSpan({ ...base, traceId: 't1', spanId: 'p0', name: 'POST /pay', kind: 'SERVER', serviceName: 'api', startTimeMs: 0, endTimeMs: 30, durationMs: 30, attributes: { 'order.id': 'ord_1' } }, false);
+  store.addSpan({ ...base, traceId: 't1', spanId: 'p1', parentSpanId: 'p0', name: 'publish ledger.entry', kind: 'PRODUCER', serviceName: 'api', startTimeMs: 5, endTimeMs: 10, durationMs: 5, attributes: { 'order.id': 'ord_1', 'messaging.destination.name': 'ledger.entry' } }, false);
+  store.addSpan({ ...base, traceId: 't2', spanId: 'c1', name: 'process ledger.entry', kind: 'CONSUMER', serviceName: 'ledger-worker', startTimeMs: 50, endTimeMs: 80, durationMs: 30, attributes: {}, links: [{ traceId: 't1', spanId: 'p1' }] }, false);
+
+  const summary = store.getTraceSummary('t1');
+  assert.ok(summary);
+  assert.equal(summary.integrity.isComplete, true);
+  assert.deepEqual(summary.integrity.brokenAsyncOrderIds, []);
+  assert.deepEqual(summary.integrity.linkedAsyncConsumers, [
+    { destination: 'ledger.entry', consumerTraceId: 't2', consumerService: 'ledger-worker' },
+  ]);
 });
 
 test('v2 message compaction shrinks prior-turn tool output without touching current turn', () => {

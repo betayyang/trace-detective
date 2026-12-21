@@ -44,6 +44,13 @@ export interface StoredSpan {
   attributes: Record<string, AttributeValue>;
   resourceAttributes: Record<string, AttributeValue>;
   events: SpanEvent[];
+  /** OTel span links (e.g. a messaging consumer linking back to its producer's creation context). */
+  links?: SpanLinkRef[];
+}
+
+export interface SpanLinkRef {
+  traceId: string;
+  spanId: string;
 }
 
 export interface CompactSpan {
@@ -64,7 +71,14 @@ export interface TraceIntegritySummary {
   isComplete: boolean;
   unexplainedGapMs: number;
   gapParentService?: string;
+  /**
+   * Business keys (order.id) of PRODUCER spans whose consumer could not be found:
+   * no CONSUMER descendant in this trace and no span link anywhere pointing back.
+   * Derived purely from span structure — no fault label is read.
+   */
   brokenAsyncOrderIds: string[];
+  /** Async boundaries whose consumer lives in another trace but is reachable through a span link. */
+  linkedAsyncConsumers: Array<{ destination: string; consumerTraceId: string; consumerService: string }>;
   warnings: string[];
 }
 
@@ -102,7 +116,16 @@ export interface TraceCompletenessReport {
   orphanSpans: Array<{ spanId: string; service: string; name: string }>;
   unexplainedTimeGaps: UnexplainedGap[];
   suspectedDroppedDownstream: string[];
-  asyncBoundaries: Array<{ spanId: string; service: string; destination: string; orderId?: string }>;
+  asyncBoundaries: Array<{
+    spanId: string;
+    service: string;
+    destination: string;
+    orderId?: string;
+    messageId?: string;
+    /** in-trace: consumer is a descendant in this trace; linked: consumer in another trace via span link; unresolved: neither */
+    consumerResolution: 'in-trace' | 'linked' | 'unresolved';
+    linkedConsumers?: Array<{ traceId: string; spanId: string; service: string }>;
+  }>;
   warnings: string[];
 }
 
