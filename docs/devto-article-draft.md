@@ -50,13 +50,14 @@ I tested **v1 (Before)** and **v2 (After)** against **12 real-span OpenTelemetry
 
 https://github.com/betayyang/trace-detective
 
-No Docker, Kafka, or Jaeger required — runs locally in four commands:
+No Docker, Kafka, or Jaeger required — runs locally:
 
 ```bash
 npm install
 cp .env.example .env   # add SENTRY_DSN + OpenAI-compatible API key
 npm run dev            # starts otel-sandbox (:4100) + agent-server (:4200)
-npm run eval           # runs all 12 scenarios on v1 and v2 and flushes to Sentry
+npm run eval           # quick run: 12 core scenarios on v1 and v2, flushed to Sentry
+npm run eval:matrix -- --suite all --repeats 3   # 7 variants × 17 scenarios × 3 repeats, lenient + strict
 ```
 
 ## How I Traced My Agent with Sentry
