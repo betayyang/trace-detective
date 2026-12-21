@@ -27,6 +27,14 @@
     </div>
   </header>
 
+  <div id="replayBar" class="replay-bar hidden">
+    <label>Run <select id="datasetSelect" class="control-select"></select></label>
+    <label>Repeat <select id="repeatSelect" class="control-select"></select></label>
+    <label>Left <select id="leftVariantSelect" class="control-select"></select></label>
+    <label>Right <select id="rightVariantSelect" class="control-select"></select></label>
+    <span id="datasetNote" class="replay-note"></span>
+  </div>
+
   <div id="statusBanner" class="status-banner hidden" role="status"></div>
 
   <main class="workspace">
@@ -67,18 +75,23 @@
         <button id="resetSessionBtn" type="button" class="btn btn-ghost">Reset Chat</button>
       </div>
 
+      <details id="matrixSummary" class="matrix-summary hidden">
+        <summary>Matrix summary for this run (all scenarios)</summary>
+        <div id="matrixSummaryBody"></div>
+      </details>
+
       <div id="kpiStrip" class="kpi-strip hidden"></div>
 
       <div class="compare-grid">
         <article class="agent-col agent-v1">
           <header class="agent-col-head">
             <div>
-              <span class="agent-tag tag-v1">v1 · BEFORE</span>
-              <span class="agent-name">TraceDetective-v1</span>
+              <span id="v1Tag" class="agent-tag tag-v1">v1 · BEFORE</span>
+              <span id="v1Name" class="agent-name">TraceDetective-v1</span>
             </div>
             <span id="v1Status" class="col-status">Idle</span>
           </header>
-          <div class="agent-meta-note">Raw verbose OTLP JSON · No completeness check · No order.id cross-trace search</div>
+          <div id="v1Note" class="agent-meta-note">Raw verbose OTLP JSON · No completeness check · No order.id cross-trace search</div>
           <div id="v1Metrics" class="metrics-row"></div>
           <div id="v1Thread" class="thread"></div>
         </article>
@@ -86,12 +99,12 @@
         <article class="agent-col agent-v2">
           <header class="agent-col-head">
             <div>
-              <span class="agent-tag tag-v2">v2 · AFTER</span>
-              <span class="agent-name">TraceDetective-v2</span>
+              <span id="v2Tag" class="agent-tag tag-v2">v2 · AFTER</span>
+              <span id="v2Name" class="agent-name">TraceDetective-v2</span>
             </div>
             <span id="v2Status" class="col-status">Idle</span>
           </header>
-          <div class="agent-meta-note">Compact summary · Completeness audit · Cross-trace search · Turn compaction</div>
+          <div id="v2Note" class="agent-meta-note">Compact summary · Completeness audit · Cross-trace search · Turn compaction</div>
           <div id="v2Metrics" class="metrics-row"></div>
           <div id="v2Thread" class="thread"></div>
         </article>

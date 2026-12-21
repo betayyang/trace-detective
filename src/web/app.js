@@ -6,8 +6,8 @@ const state = {
   currentTrigger: null,
   currentWaterfall: null,
   sessionId: `sess_${Date.now().toString(36)}`,
-  v1Totals: { in: 0, out: 0, cost: 0, ms: 0, calls: 0, payload: 0 },
-  v2Totals: { in: 0, out: 0, cost: 0, ms: 0, calls: 0, payload: 0 },
+  v1Totals: { in: 0, out: 0, ms: 0, calls: 0, payload: 0 },
+  v2Totals: { in: 0, out: 0, ms: 0, calls: 0, payload: 0 },
 };
 
 const els = {
@@ -41,6 +41,31 @@ const els = {
   spanDialogTitle: document.getElementById('spanDialogTitle'),
   spanDialogBody: document.getElementById('spanDialogBody'),
   spanDialogClose: document.getElementById('spanDialogClose'),
+  replayBar: document.getElementById('replayBar'),
+  datasetSelect: document.getElementById('datasetSelect'),
+  repeatSelect: document.getElementById('repeatSelect'),
+  leftVariantSelect: document.getElementById('leftVariantSelect'),
+  rightVariantSelect: document.getElementById('rightVariantSelect'),
+  datasetNote: document.getElementById('datasetNote'),
+  matrixSummary: document.getElementById('matrixSummary'),
+  matrixSummaryBody: document.getElementById('matrixSummaryBody'),
+  compareHeading: document.getElementById('compareHeading'),
+  v1Tag: document.getElementById('v1Tag'),
+  v1Name: document.getElementById('v1Name'),
+  v1Note: document.getElementById('v1Note'),
+  v2Tag: document.getElementById('v2Tag'),
+  v2Name: document.getElementById('v2Name'),
+  v2Note: document.getElementById('v2Note'),
+};
+
+const VARIANT_INFO = {
+  v1: { tag: 'v1 · BEFORE', note: 'Raw verbose OTLP JSON · No integrity audit · No cross-trace search · Generic prompt' },
+  v2: { tag: 'v2 · AFTER', note: 'Trace summary + integrity audit · Cross-trace search · Protocol prompt · Turn compaction · Loop guard' },
+  'v2-no-integrity': { tag: 'ABLATION', note: 'v2 without the integrity audit (summaries carry no integrity object). Prompt unchanged.' },
+  'v2-no-correlation': { tag: 'ABLATION', note: 'v2 without find_related_traces and the order_id / level log filters. Known harness bug: those filters are silently dropped, so such a query returns every log in the store.' },
+  'v2-no-protocol': { tag: 'ABLATION', note: 'v2 tools with a generic prompt instead of the branching protocol.' },
+  'v2-no-compaction': { tag: 'ABLATION', note: 'v2 without turn compaction and the [ACTIVE_TRACE_ID] anchor.' },
+  'v2-no-guard': { tag: 'ABLATION', note: 'v2 without ToolLoopGuard (no empty-result circuit breaker).' },
 };
 
 function esc(value) {
@@ -108,11 +133,6 @@ function fmtBytes(bytes) {
   if (!Number.isFinite(bytes)) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
   return `${(bytes / 1024).toFixed(1)} KB`;
-}
-
-function fmtCost(usd) {
-  if (!Number.isFinite(usd) || usd === 0) return '$0.0000';
-  return `$${usd.toFixed(4)}`;
 }
 
 function showBanner(msg, isError = false) {
@@ -220,7 +240,7 @@ function renderWaterfall(wf) {
     const items = [...p.completeness.warnings];
     for (const rel of wf.relatedTraces) {
       if (rel.isAsyncOrphan) {
-        items.push(`Disconnected orphan async trace found (${rel.traceId.slice(0, 12)}…) with ${rel.summary.errorCount} error span(s) — linked only by order.id.`);
+        items.push(`Disconnected async trace found (${rel.traceId.slice(0, 12)}…) with ${rel.summary.errorCount} error span(s) — no parent span in this trace; found by order.id or messaging.message.id.`);
       }
     }
     els.completenessAlert.className = 'alert-box';
@@ -238,9 +258,12 @@ function renderWaterfall(wf) {
     for (const rel of wf.relatedTraces) {
       const banner = document.createElement('div');
       banner.className = 'related-banner';
-      banner.textContent = rel.isAsyncOrphan
-        ? 'Broken traceparent — Orphan async trace linked only by order.id:'
-        : 'Second trace in multi-turn conversation:';
+      const hasLink = (rel.spans || []).some((sp) => (sp.links || []).length > 0);
+      banner.textContent = !rel.isAsyncOrphan
+        ? 'Second trace in multi-turn conversation:'
+        : hasLink
+          ? 'Linked consumer trace — new trace with a span link back to the producer:'
+          : 'Broken traceparent — orphan async trace, found only by a business key (order.id / messaging.message.id):';
       els.relatedTracesContainer.appendChild(banner);
       els.relatedTracesContainer.appendChild(
         renderTraceSection(rel, { label: rel.isAsyncOrphan ? 'Orphan Trace' : 'Trace B' }),
@@ -259,8 +282,8 @@ function renderWaterfall(wf) {
 }
 
 function resetColumns() {
-  state.v1Totals = { in: 0, out: 0, cost: 0, ms: 0, calls: 0, payload: 0 };
-  state.v2Totals = { in: 0, out: 0, cost: 0, ms: 0, calls: 0, payload: 0 };
+  state.v1Totals = { in: 0, out: 0, ms: 0, calls: 0, payload: 0 };
+  state.v2Totals = { in: 0, out: 0, ms: 0, calls: 0, payload: 0 };
   els.v1Thread.innerHTML = '';
   els.v2Thread.innerHTML = '';
   els.v1Metrics.innerHTML = '';
@@ -278,17 +301,15 @@ function updateMetrics(mode) {
     `<span class="metric-chip">out: ${t.out.toLocaleString()}</span>`,
     `<span class="metric-chip">tools: ${t.calls} (${fmtBytes(t.payload)})</span>`,
     `<span class="metric-chip">${t.ms} ms</span>`,
-    `<span class="metric-chip">${fmtCost(t.cost)}</span>`,
   ].join('');
 
   if (state.v1Totals.in > 0 && state.v2Totals.in > 0) {
     const tokenDelta = Math.round(((state.v2Totals.in - state.v1Totals.in) / Math.max(1, state.v1Totals.in)) * 100);
     const payloadDelta = Math.round(((state.v2Totals.payload - state.v1Totals.payload) / Math.max(1, state.v1Totals.payload)) * 100);
-    const costDelta = Math.round(((state.v2Totals.cost - state.v1Totals.cost) / Math.max(0.000001, state.v1Totals.cost)) * 100);
     els.kpiStrip.innerHTML = [
       `<div class="kpi-card"><div class="kpi-label">Input Tokens</div><div class="kpi-val ${tokenDelta <= 0 ? 'good' : 'bad'}">${tokenDelta > 0 ? '+' : ''}${tokenDelta}%</div></div>`,
       `<div class="kpi-card"><div class="kpi-label">Tool Payload</div><div class="kpi-val ${payloadDelta <= 0 ? 'good' : 'bad'}">${payloadDelta > 0 ? '+' : ''}${payloadDelta}%</div></div>`,
-      `<div class="kpi-card"><div class="kpi-label">Est. Cost</div><div class="kpi-val ${costDelta <= 0 ? 'good' : 'bad'}">${costDelta > 0 ? '+' : ''}${costDelta}%</div></div>`,
+      `<div class="kpi-card"><div class="kpi-label">Tool Calls</div><div class="kpi-val">${state.v1Totals.calls} → ${state.v2Totals.calls}</div></div>`,
       `<div class="kpi-card"><div class="kpi-label">Latency Δ</div><div class="kpi-val">${state.v2Totals.ms - state.v1Totals.ms >= 0 ? '+' : ''}${state.v2Totals.ms - state.v1Totals.ms} ms</div></div>`,
     ].join('');
     els.kpiStrip.classList.remove('hidden');
@@ -308,7 +329,6 @@ function appendAgentResponse(mode, res) {
   const payloadSum = (res.toolCalls || []).reduce((acc, tc) => acc + (tc.resultBytes || 0), 0);
   totals.in += res.usage?.inputTokens || 0;
   totals.out += res.usage?.outputTokens || 0;
-  totals.cost += res.usage?.estimatedCostUsd || 0;
   totals.ms += res.durationMs || 0;
   totals.calls += (res.toolCalls || []).length;
   totals.payload += payloadSum;
@@ -321,7 +341,11 @@ function appendAgentResponse(mode, res) {
   const verdict = document.createElement('div');
   verdict.className = 'msg-verdict';
   const culpritBad = !res.suspectedService || res.suspectedService === 'unknown';
-  verdict.innerHTML = `<span class="metric-chip ${culpritBad ? 'chip-err' : 'chip-ok'}">culprit: <strong>${esc(res.suspectedService)}</strong></span><span class="metric-chip">turn #${res.turnNumber}</span><span class="metric-chip">in ${(res.usage?.inputTokens || 0).toLocaleString()} / out ${(res.usage?.outputTokens || 0).toLocaleString()}</span>`;
+  const empties = (res.toolCalls || []).filter((tc) => tc.resultCount === 0).length;
+  verdict.innerHTML = `<span class="metric-chip ${culpritBad ? 'chip-err' : 'chip-ok'}">culprit: <strong>${esc(res.suspectedService)}</strong></span><span class="metric-chip">turn #${res.turnNumber}</span><span class="metric-chip">in ${(res.usage?.inputTokens || 0).toLocaleString()} / out ${(res.usage?.outputTokens || 0).toLocaleString()}</span>`
+    + (empties ? `<span class="metric-chip chip-warn" title="tool.result_count = 0 on a 200 OK tool call">empty results: ${empties}</span>` : '')
+    + (res.guardTripped ? '<span class="metric-chip chip-err">loop guard tripped</span>' : '')
+    + (res.maxStepsExceeded ? '<span class="metric-chip chip-err">step cap hit</span>' : '');
   el.appendChild(verdict);
 
   const answer = document.createElement('div');
@@ -335,7 +359,7 @@ function appendAgentResponse(mode, res) {
     details.innerHTML = `<summary>${res.toolCalls.length} tool call(s) · ${fmtBytes(payloadSum)}</summary>` +
       res.toolCalls.map((tc) => `
         <div class="tool-step${tc.isError ? ' is-error' : ''}">
-          <div class="tool-step-head"><span>${esc(tc.name)}</span><span>${fmtBytes(tc.resultBytes)} · ${tc.durationMs}ms</span></div>
+          <div class="tool-step-head"><span>${esc(tc.name)}</span><span>${fmtBytes(tc.resultBytes)} · ${tc.durationMs}ms${tc.resultCount != null ? ` · ${tc.resultCount} result(s)` : ''}</span></div>
           <div>args: ${esc(JSON.stringify(tc.args))}</div>
           <div>result: ${esc(tc.resultPreview)}</div>
         </div>
@@ -363,26 +387,92 @@ function renderFollowUpChips(prompts) {
 }
 
 function populateScenarioSelect(scenarios) {
-  const groups = {
-    'missing-span': 'Class A · Tail-Sampling Missing Span',
-    'broken-async': 'Class B · Broken Async traceparent',
-    'multi-turn': 'Class C · Multi-Turn Conversations',
-    'healthy': 'Class D · Healthy Controls',
-  };
+  const groups = [
+    ['missing-span', 'Class A · Tail-Sampling Missing Span'],
+    ['broken-async', 'Class B · Broken Async traceparent'],
+    ['multi-turn', 'Class C · Multi-Turn Conversations'],
+    ['healthy', 'Class D · Healthy Controls'],
+  ];
+  const previous = els.scenarioSelect.value;
   els.scenarioSelect.innerHTML = '';
-  for (const [cls, label] of Object.entries(groups)) {
-    const list = scenarios.filter((s) => s.failureClass === cls);
-    if (!list.length) continue;
+  const addGroup = (label, list) => {
+    if (!list.length) return;
     const og = document.createElement('optgroup');
     og.label = label;
-    for (const s of list) {
+    for (const item of list) {
       const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = s.isShowcase ? `★ ${s.shortLabel}` : s.shortLabel;
+      opt.value = item.id;
+      opt.textContent = item.label;
       og.appendChild(opt);
     }
     els.scenarioSelect.appendChild(og);
+  };
+  const core = scenarios.filter((s) => (s.suite || 'core') === 'core');
+  for (const [cls, label] of groups) {
+    addGroup(label, core
+      .filter((s) => s.failureClass === cls)
+      .map((s) => ({ id: s.id, label: s.isShowcase && !state.replayMode ? `★ ${s.shortLabel}` : s.shortLabel })));
   }
+  addGroup('Held-out · written after the code freeze († = co-designed with the detector)', scenarios
+    .filter((s) => s.suite === 'heldout')
+    .map((s) => ({ id: s.id, label: `${s.shortLabel}${s.coDesigned ? ' †' : ''}` })));
+  if (previous && scenarios.some((s) => s.id === previous)) els.scenarioSelect.value = previous;
+}
+
+function fillSelect(select, options, preferred) {
+  select.innerHTML = options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+  if (preferred != null && options.some((o) => String(o.value) === String(preferred))) select.value = String(preferred);
+}
+
+function currentDataset() {
+  const data = state.replayData;
+  return data.datasets.find((d) => d.id === els.datasetSelect.value) || data.datasets[0];
+}
+
+function renderMatrixSummary(ds) {
+  const cell = (s, key) => (s ? `${s[key]}/${s.n}` : '—');
+  const rows = ds.variants.map((v) => {
+    const c = ds.summary[v]?.core;
+    const h = ds.summary[v]?.heldout;
+    return `<tr><td><code>${esc(v)}</code></td><td>${cell(c, 'strict')}</td><td>${cell(c, 'lenient')}</td><td>${cell(h, 'strict')}</td>`
+      + `<td>${c ? c.avgInputTokens.toLocaleString() : '—'}</td><td>${c ? `${(c.p50DurationMs / 1000).toFixed(1)} s` : '—'}</td></tr>`;
+  }).join('');
+  els.matrixSummaryBody.innerHTML = `<table class="matrix-table"><thead><tr><th>Variant</th><th>Core strict</th><th>Core lenient</th><th>Held-out strict</th><th>Core avg input tok</th><th>Core p50</th></tr></thead><tbody>${rows}</tbody></table>`
+    + `<p class="matrix-foot">Strict: the parsed "Suspected root cause service" must be an accepted service. Lenient: an accepted service named anywhere in the answer. Held-out is always strict. Commit <code>${esc(ds.commit)}</code> · ${esc(ds.model)} · store reset ${esc(ds.storeIsolation)}.</p>`;
+  els.matrixSummary.classList.remove('hidden');
+}
+
+function setColumnHeader(side, variant) {
+  const info = VARIANT_INFO[variant] || { tag: variant, note: '' };
+  els[`${side}Tag`].textContent = info.tag;
+  els[`${side}Name`].textContent = `TraceDetective-${variant}`;
+  els[`${side}Note`].textContent = info.note;
+}
+
+function verdictText(run) {
+  if (!run) return 'Not run';
+  if (run.error) return 'Error';
+  if (run.passedStrict) return 'Pass (strict)';
+  return run.passed ? 'Fail (strict) · lenient pass' : 'Fail';
+}
+
+function onDatasetChange() {
+  const ds = currentDataset();
+  const variants = ds.variants.map((v) => ({ value: v, label: v }));
+  const left = els.leftVariantSelect.value;
+  const right = els.rightVariantSelect.value;
+  fillSelect(els.leftVariantSelect, variants, ds.variants.includes(left) ? left : ds.variants[0]);
+  fillSelect(els.rightVariantSelect, variants, ds.variants.includes(right) ? right : ds.variants[Math.min(1, ds.variants.length - 1)]);
+  fillSelect(
+    els.repeatSelect,
+    Array.from({ length: ds.repeats }, (_, i) => ({ value: i + 1, label: `#${i + 1} of ${ds.repeats}` })),
+    els.repeatSelect.value,
+  );
+  els.datasetNote.textContent = ds.note;
+  els.modelBadge.textContent = `Model: ${ds.model}`;
+  populateScenarioSelect(state.replayData.scenarios.filter((s) => ds.runs[s.id]));
+  renderMatrixSummary(ds);
+  loadReplayCase();
 }
 
 async function loadReplayIfAvailable() {
@@ -390,50 +480,56 @@ async function loadReplayIfAvailable() {
     const res = await fetch('./replay-data.json');
     if (!res.ok) return false;
     const data = await res.json();
+    if (data.format !== 2 || !Array.isArray(data.datasets) || data.datasets.length === 0) return false;
     state.replayMode = true;
     state.replayData = data;
-    state.scenarios = data.cases.map((c) => ({
-      id: c.scenarioId,
-      shortLabel: c.title,
-      title: c.title,
-      failureClass: c.failureClass,
-      isShowcase: true,
-    }));
     els.replayBadge.classList.remove('hidden');
+    els.replayBar.classList.remove('hidden');
     els.sentryBadge.textContent = 'Sentry: recorded';
     els.sentryBadge.classList.add('pill-ok');
-    els.modelBadge.textContent = `Model: ${data.model || 'qwen3-32b'}`;
-    els.compareBtn.textContent = 'Load Recorded Run';
+    els.compareBtn.textContent = 'Reload Recorded Run';
     els.triggerOnlyBtn.classList.add('hidden');
+    els.resetSessionBtn.classList.add('hidden');
     els.sendFollowUpBtn.disabled = true;
     els.followUpInput.disabled = true;
-    els.followUpInput.placeholder = 'Static replay mode — showing recorded real eval runs.';
-    populateScenarioSelect(state.scenarios);
-    if (data.cases.length > 0) loadReplayCase(data.cases[0].scenarioId);
+    els.followUpInput.placeholder = 'Static replay mode — showing recorded eval runs.';
+    fillSelect(els.datasetSelect, data.datasets.map((d) => ({ value: d.id, label: d.label })), data.datasets[0].id);
+    onDatasetChange();
     return true;
   } catch {
     return false;
   }
 }
 
-function loadReplayCase(scenarioId) {
-  const c = state.replayData.cases.find((x) => x.scenarioId === scenarioId);
-  if (!c) return;
+function loadReplayCase() {
+  const ds = currentDataset();
+  const scenarioId = els.scenarioSelect.value;
+  const sc = state.replayData.scenarios.find((s) => s.id === scenarioId);
+  if (!sc) return;
+  const repeat = Number(els.repeatSelect.value || 1);
+  const sides = [['v1', els.leftVariantSelect.value], ['v2', els.rightVariantSelect.value]];
   resetColumns();
-  if (c.waterfall) renderWaterfall(c.waterfall);
-  for (const t of c.v1.turns) {
-    appendUserMessage('v1', t.prompt);
-    appendAgentResponse('v1', t.response);
+  const wf = ds.waterfalls?.[scenarioId] || sc.waterfall;
+  if (wf) renderWaterfall(wf);
+  els.compareHeading.textContent = `Agent Comparison: ${sides[0][1]} vs ${sides[1][1]}`;
+  for (const [side, variant] of sides) {
+    setColumnHeader(side, variant);
+    const run = ds.runs[scenarioId]?.[variant]?.[repeat - 1];
+    for (const t of run?.turns || []) {
+      appendUserMessage(side, t.prompt);
+      appendAgentResponse(side, t.response);
+    }
+    els[`${side}Status`].textContent = verdictText(run);
+    els[`${side}Thread`].scrollTop = 0;
   }
-  for (const t of c.v2.turns) {
-    appendUserMessage('v2', t.prompt);
-    appendAgentResponse('v2', t.response);
-  }
-  els.v1Status.textContent = c.v1.passed ? 'Passed' : 'Failed';
-  els.v2Status.textContent = c.v2.passed ? 'Passed' : 'Failed';
-  els.v1Thread.scrollTop = 0;
-  els.v2Thread.scrollTop = 0;
-  showBanner(`Recorded eval snapshot (${c.scenarioId}) — Ground truth: ${c.groundTruthSummary}`);
+  const tally = (variant) => {
+    const rs = (ds.runs[scenarioId]?.[variant] || []).filter(Boolean);
+    return `${variant} ${rs.filter((r) => r.passedStrict).length}/${rs.length}`;
+  };
+  showBanner(
+    `Ground truth: ${sc.groundTruthSummary} · Strict passes across repeats: ${tally(sides[0][1])}, ${tally(sides[1][1])}`
+    + `${sc.coDesigned ? ' · † co-designed with the detector, not an independent probe' : ''} · ${ds.waterfallNote}`,
+  );
 }
 
 async function fetchJson(url, init) {
@@ -513,12 +609,12 @@ async function init() {
       showBanner('Backend API unreachable and no replay-data.json found.', true);
       return;
     }
-    els.scenarioSelect.addEventListener('change', () => {
-      loadReplayCase(els.scenarioSelect.value);
-    });
-    els.compareBtn.addEventListener('click', () => {
-      loadReplayCase(els.scenarioSelect.value);
-    });
+    els.scenarioSelect.addEventListener('change', () => loadReplayCase());
+    els.compareBtn.addEventListener('click', () => loadReplayCase());
+    els.datasetSelect.addEventListener('change', () => onDatasetChange());
+    for (const sel of [els.repeatSelect, els.leftVariantSelect, els.rightVariantSelect]) {
+      sel.addEventListener('change', () => loadReplayCase());
+    }
     return;
   }
 
@@ -535,7 +631,7 @@ async function init() {
 
   els.compareBtn.addEventListener('click', async () => {
     if (state.replayMode) {
-      loadReplayCase(els.scenarioSelect.value);
+      loadReplayCase();
       return;
     }
     state.sessionId = `sess_${Date.now().toString(36)}`;
@@ -568,7 +664,7 @@ async function init() {
   });
 
   els.scenarioSelect.addEventListener('change', () => {
-    if (state.replayMode) loadReplayCase(els.scenarioSelect.value);
+    if (state.replayMode) loadReplayCase();
   });
 }
 

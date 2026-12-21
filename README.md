@@ -33,10 +33,19 @@ npm run check-env
 # 2. Run both isolated processes (sandbox :4100 + agent UI :4200)
 npm run dev
 
-# 3. Run the 12-scenario benchmark (saves docs/eval-results.json, eval-summary.md, replay-data.json)
+# 3. Quick single run: v1 vs v2 on the 12 core scenarios
+#    (saves docs/eval-results.json, eval-summary.md, replay-single-run.json)
 npm run eval
 
-# 4. Bundle zero-backend static replay site into dist-replay/
+# 4. Full matrix: 7 variants (v1, v2, five leave-one-out ablations) × 17 scenarios
+#    (12 core + 5 held-out) × 3 repeats, lenient and strict scoring side by side
+#    (saves docs/eval-matrix/<timestamp>/results.json + summary.md)
+npm run eval:matrix -- --suite all --repeats 3
+#    store-isolation sensitivity check: reset the sandbox before every scenario
+npm run eval:matrix -- --suite all --repeats 3 --variants v1,v2,v2-no-correlation --reset-per-scenario
+
+# 5. Build the replay data from matrix runs (needs `npm run dev`), then bundle the static site
+npm run replay:matrix -- --matrix docs/eval-matrix/<run-a> --matrix docs/eval-matrix/<run-b>
 npm run export-replay
 ```
 

@@ -101,6 +101,22 @@ app.get('/api/traces/:traceId/waterfall', async (req: Request, res: Response) =>
       }
     }
 
+    // An orphan consumer may carry only the message id (no order.id), so also follow
+    // messaging.message.id from the primary trace's PRODUCER spans.
+    const messageIds = new Set(
+      rawRes.spans
+        .filter((s) => s.kind === 'PRODUCER' && s.attributes['messaging.message.id'] != null)
+        .map((s) => String(s.attributes['messaging.message.id'])),
+    );
+    for (const msgId of messageIds) {
+      const searchRes = await proxyJson<{ matches: Array<{ traceId: string }> }>(
+        `${SANDBOX_BASE_URL}/api/traces/search?attrKey=messaging.message.id&attrValue=${encodeURIComponent(msgId)}`,
+      );
+      for (const m of searchRes.matches) {
+        if (m.traceId !== traceId) relatedIds.add(m.traceId);
+      }
+    }
+
     const relatedTraces = await Promise.all(
       Array.from(relatedIds).map(async (relId) => {
         const [relRaw, relSummary] = await Promise.all([
