@@ -806,3 +806,82 @@ html, body {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Replay mode: run / repeat / variant pickers and the matrix summary */
+.replay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 8px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.replay-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-bar .control-select {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.replay-note {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.metric-chip.chip-warn {
+  background: var(--amber-bg);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.matrix-summary {
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.matrix-summary summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.matrix-table th,
+.matrix-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.matrix-table th:first-child,
+.matrix-table td:first-child {
+  text-align: left;
+}
+
+.matrix-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.matrix-foot {
+  margin: 8px 0 2px;
+  color: var(--text-muted);
+}

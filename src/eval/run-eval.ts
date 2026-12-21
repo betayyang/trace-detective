@@ -293,12 +293,13 @@ async function main(): Promise<void> {
   await fs.writeFile(path.join(DOCS_DIR, 'eval-results.json'), JSON.stringify(report, null, 2), 'utf8');
   await fs.writeFile(path.join(DOCS_DIR, 'eval-summary.md'), buildMarkdownSummary(report), 'utf8');
   await fs.writeFile(
-    path.join(DOCS_DIR, 'replay-data.json'),
+    // Single-run replay source; the published replay-data.json is built by `npm run replay:matrix`.
+    path.join(DOCS_DIR, 'replay-single-run.json'),
     JSON.stringify({ ...report, cases: replayCases }, null, 2),
     'utf8',
   );
 
-  console.log('\nSaved docs/eval-results.json, docs/eval-summary.md, and docs/replay-data.json');
+  console.log('\nSaved docs/eval-results.json, docs/eval-summary.md, and docs/replay-single-run.json');
   console.log(`Summary: v1 ${v1Passed}/${total} (${report.summary.v1.accuracyPct}%) vs v2 ${v2Passed}/${total} (${report.summary.v2.accuracyPct}%)`);
 
   if (SENTRY_ENABLED) {

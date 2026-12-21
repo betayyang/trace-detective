@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     await fs.copyFile(REPLAY_SRC, path.join(OUT_DIR, 'replay-data.json'));
     console.log('✅ Bundled static replay site into dist-replay/ (ready for Cloudflare Pages or GitHub Pages)');
   } catch {
-    console.warn('⚠️ docs/replay-data.json not found yet — copied UI shell only. Run "npm run eval" first to include recorded runs.');
+    console.warn('⚠️ docs/replay-data.json not found yet — copied UI shell only. Run "npm run replay:matrix" first to include recorded runs.');
   }
 }
 
