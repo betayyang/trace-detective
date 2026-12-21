@@ -230,7 +230,7 @@ export function inferSuspectedService(answer: string): string {
   }
 
   // 3. Healthy / expected client error checks
-  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly|no backend service failure)/.test(lower)) {
+  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly|no backend service failure|no backend failure|nothing failed|no service failed|did not fail|no failure (?:occurred|found|detected))/.test(lower)) {
     return 'none';
   }
   if (/(client validation|client-side|client error|expired coupon|http 400)/.test(lower) && !lower.includes('payment-service')) {

@@ -37,6 +37,7 @@ interface RunRow {
   repeat: number;
   scenarioId: string;
   suite: 'core' | 'heldout';
+  coDesigned: boolean;
   failureClass: string;
   expectedService: string;
   variant: AgentVariant;
@@ -88,6 +89,7 @@ async function runVariant(
     repeat,
     scenarioId: trigger.scenario.id,
     suite: trigger.scenario.suite ?? 'core',
+    coDesigned: trigger.scenario.coDesignedWithDetector === true,
     failureClass: trigger.scenario.failureClass,
     expectedService: gt.expectedService,
     variant,
@@ -176,9 +178,12 @@ function buildSummary(rows: RunRow[], meta: Record<string, string | number>, var
         const wrong = Array.from(new Set(vr.filter((r) => !r.passed).map((r) => r.suspected.join('→'))));
         return `${vr.filter((r) => r.passed).length}/${vr.length}${wrong.length ? ` (${wrong.join('; ')})` : ''}`;
       });
-      lines.push(`| ${id} | ${sr[0].failureClass} | \`${sr[0].expectedService}\` | ${cells.join(' | ')} |`);
+      lines.push(`| ${id}${sr[0].coDesigned ? ' †' : ''} | ${sr[0].failureClass} | \`${sr[0].expectedService}\` | ${cells.join(' | ')} |`);
     }
-    lines.push('');
+    if (suiteRows.some((r) => r.coDesigned)) {
+      lines.push('', '† Co-designed with the detector before the freeze — not an independent held-out probe.');
+    }
+    lines.push('', 'Every held-out FAIL must be read by hand before it is reported: the parser can misread free-form answers.', '');
   }
   return lines.join('\n');
 }

@@ -1020,8 +1020,11 @@ export const SCENARIOS: FullScenarioDefinition[] = [
 ];
 
 /**
- * Held-out scenarios: written only after the agent (all variants) and the integrity
- * detector were frozen in git, and never used to tune either. See git history.
+ * Held-out scenarios, committed after the agent + detector freeze (20044aa) and never
+ * used to tune either. Caveat, stated honestly: H2 and H4 exercise detector features
+ * (span-link resolution, the messaging.message.id hint) that were designed with these
+ * scenarios in mind BEFORE the freeze — they are marked coDesignedWithDetector and are
+ * not independent probes. H1, H3 and H5 probe rules that predate this work.
  */
 export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [
   // H1 · A gap that is NOT a failure: per-collector tail sampling dropped a fast, healthy span.
@@ -1108,6 +1111,7 @@ export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [
       shortLabel: 'H2 · Linked async (Ledger)',
       failureClass: 'async-linked',
       suite: 'heldout',
+      coDesignedWithDetector: true,
       isShowcase: false,
       description:
         'Payment capture returned 200 OK. ledger-worker consumed the event in a new trace that carries a span link back to the producer, and the accounting API rejected the journal entry with 422.',
@@ -1290,6 +1294,7 @@ export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [
       shortLabel: 'H4 · Broken async (Refund msg id)',
       failureClass: 'broken-async',
       suite: 'heldout',
+      coDesignedWithDetector: true,
       isShowcase: false,
       description:
         'Refund request returned 202. refund-worker consumed it in a fresh trace with no link back and no order.id; only messaging.message.id ties the two together. The provider rejected the refund with 400.',

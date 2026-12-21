@@ -198,6 +198,11 @@ export interface ScenarioMetadata {
   failureClass: FailureClass;
   /** core = the original 12; heldout = written after the agent + detector were frozen */
   suite?: ScenarioSuite;
+  /**
+   * true = the detector feature this scenario exercises was designed together with the
+   * scenario (before the freeze commit), so it is NOT an independent held-out probe.
+   */
+  coDesignedWithDetector?: boolean;
   isShowcase: boolean;
   description: string;
   promptTemplate: string;
