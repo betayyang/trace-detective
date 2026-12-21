@@ -142,7 +142,13 @@ async function runVariant(
 function buildSummary(rows: RunRow[], meta: Record<string, string | number>, variants: AgentVariant[]): string {
   const lines: string[] = ['# TraceDetective — ablation + held-out matrix', ''];
   for (const [k, v] of Object.entries(meta)) lines.push(`- **${k}**: ${v}`);
-  lines.push('');
+  lines.push(
+    '',
+    '> **How to read the ablation rows.** v2-no-integrity and v2-no-correlation keep the v2 protocol prompt, which still',
+    '> tells the model to use the removed field / tool. Those rows measure "v2 with that piece missing and the prompt',
+    '> unchanged", not the isolated net contribution of the piece.',
+    '',
+  );
 
   for (const suite of ['core', 'heldout'] as const) {
     const suiteRows = rows.filter((r) => r.suite === suite);
