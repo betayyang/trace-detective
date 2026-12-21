@@ -251,3 +251,19 @@ test('Held-out scenarios produce the intended structural signals (and nothing mo
   assert.equal(h5.c.danglingParentIds[0].service, 'payment-service');
   assert.equal(store.queryLogs({ orderId: h5.res.orderId, level: 'ERROR' }).length, 0, 'H5: span evidence only');
 });
+
+test('inferSuspectedService reads bold / code-formatted structured labels (real v2 answers)', async () => {
+  const { inferSuspectedService } = await import('../agent/detective.js');
+  // From docs/eval-results.json: the label is bold, the old parser fell through to body text
+  assert.equal(
+    inferSuspectedService('- **Suspected root cause service:** none (client-side validation failure)\n- **Failure mechanism:** The `order-service` `coupon.validate` span returned HTTP 400'),
+    'none',
+  );
+  assert.equal(inferSuspectedService('The trace is complete and healthy.\n\n- **Suspected root cause service:** none\n- **Failure mechanism:** healthy'), 'none');
+  assert.equal(
+    inferSuspectedService('- The `webhook.verify_hmac` span (payment-service) failed\n\n- **Suspected root cause service:** `client` (Stripe webhook sender)'),
+    'client',
+  );
+  assert.equal(inferSuspectedService('- **Suspected root cause service:** `ledger-worker`\n- **Failure mechanism:** HTTP 422'), 'ledger-worker');
+  assert.equal(inferSuspectedService('**Suspected root cause service**: __refund-worker__'), 'refund-worker');
+});

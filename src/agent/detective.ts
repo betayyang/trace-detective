@@ -178,7 +178,10 @@ export function compactMessagesForNextTurn(messages: ChatMessage[], currentTurnS
 }
 
 export function inferSuspectedService(answer: string): string {
-  const lower = answer.toLowerCase();
+  // Models often bold or code-format the label ("**Suspected root cause service:** none"):
+  // strip inline markdown emphasis / code marks before matching.
+  const text = answer.replace(/\*\*|__|`/g, '');
+  const lower = text.toLowerCase();
   const knownServices = [
     'payment-service',
     'inventory-worker',
@@ -206,7 +209,7 @@ export function inferSuspectedService(answer: string): string {
     /root cause(?:\s+service)?[:\s—–-]+(?:is\s+)?\*{0,2}`?([a-z0-9-]+)/i,
   ];
   for (const re of structuredPatterns) {
-    const m = answer.match(re);
+    const m = text.match(re);
     const token = m?.[1]?.toLowerCase();
     if (!token) continue;
     if (knownServices.includes(token)) return token;
@@ -226,7 +229,7 @@ export function inferSuspectedService(answer: string): string {
       new RegExp(`caused by[^.\\n]{0,50}${svc}`, 'i'),
       new RegExp(`failure[^.\\n]{0,40}${svc}`, 'i'),
     ];
-    if (patterns.some((p) => p.test(answer))) return svc;
+    if (patterns.some((p) => p.test(text))) return svc;
   }
 
   // 3. Healthy / expected client error checks
