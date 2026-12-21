@@ -1,68 +1,100 @@
 ---
 title: Every Tool Returned 200 OK. My OpenTelemetry Agent Still Guessed 25 Times and Gave Up.
-published: false
+published: true
 tags: devchallenge, sentrychallenge, opentelemetry, ai
-cover_image: ./screenshots/00-devto-cover.png
+cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/w588ry0ebg9j88pdjy4b.png
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
 
-My OpenTelemetry diagnosis agent fired **25 consecutive `query_service_logs` calls**, burned **35,717 input tokens** over **13.5 seconds**, hit the step cap, and gave up with *"Reached maximum reasoning steps without a final conclusion."*
+My OpenTelemetry diagnosis agent fired **25 consecutive `query_service_logs` calls**, burned **35,717 input tokens** in **13.5 seconds**, hit the step cap and gave up. Every tool returned **HTTP 200 OK**. Sentry's Tool Errors chart was empty, and the trace said **`Issues: 0`**.
 
-Every single tool returned **HTTP 200 OK**. Sentry's **Tool Errors** chart was completely blank (`No data to plot`), and the parent trace reported **`Issues: 0`**.
+That was the first run, on Dec 20. The first version of this post fixed the agent and reported 6/12 → 12/12 from a single run. A single run proves very little, so I re-ran everything: **7 agent variants × 17 scenarios × 3 repeats (357 runs)**, plus a **153-run** store-isolation check. All 510 runs are traced in Sentry. Some numbers got smaller. They are much harder to argue with.
 
-Only by opening the Sentry AI Agents trace waterfall and Conversations replay did I see what actually happened — and fix my agent across all **12 realistic distributed-tracing scenarios**, lifting accuracy from **6/12 (50%) to 12/12 (100%)** while cutting average input tokens by **78%**, tool payloads by **84%**, average latency by **42%**, and P95 latency by **52%**.
+## TL;DR
+
+**What you'd expect from an entry in this track is all here, with numbers:**
+
+- **A silent failure made visible.** Tool calls that return "200 OK, 0 rows" are now flagged on their spans, and a Sentry monitor on the loop-guard and step-cap attributes has already fired (issue `TRACE-DETECTIVE-1`).
+- **Before and after on the same model** (`deepseek-v4-flash-0731`, 12 core scenarios × 3 repeats): strict accuracy **16/36 → 33/36**, input tokens per run **20,737 → 5,150 (−75%)**, p50 latency **8.8 s → 5.3 s**.
+- **Repeats.** Everything ran 3 times. v2 got the same pass/fail result in all 3 repeats on 17 of 17 scenarios (strict scoring, both runs).
+- **Held-out scenarios.** 5 scenarios committed after the code freeze: v2 12/15, v1 9/15.
+
+**What's specific to this entry:**
+
+1. **The agent's input is OpenTelemetry traces.** It diagnoses other services' traces, and Sentry traces the diagnoser. The two tracing setups run in separate processes and never share a `TracerProvider`.
+2. **It reads the shape of a trace, not just its contents.** `get_trace_summary` finds unexplained time gaps and producers with no consumer from span topology alone. Without that audit, accuracy on dropped-span scenarios falls from 9/9 to 5/9.
+3. **Every fix is knocked out in turn.** A leave-one-out ablation removes each of v2's five changes, one at a time. Two of the five don't measurably move accuracy.
+4. **"Empty but OK" is measured as a failure signal.** Runs with 3+ empty tool results failed **62%** of the time, against **4%** for runs with none, and that signal catches **64%** of all wrong answers (disputed HMAC scenario excluded).
+5. **The losses are published too.** On held-out scenario H4, v2 scores 0/3 in both runs. On the three held-out scenarios that are truly independent, v1 and v2 are level (9/9 each; 8/9 vs 9/9 in the isolation check). Both are explained below.
 
 ---
 
 ## What I Built
 
-**TraceDetective** is an *observability-for-an-observability-agent* benchmark running on an open-weight model (`deepseek-v4-flash-0731`) and instrumented end-to-end with **Sentry Agent Tracing** (`@sentry/node` v11.28.0).
+**TraceDetective** is a root-cause diagnosis agent that reads OpenTelemetry traces. It runs on an open-weight model (`deepseek-v4-flash-0731`, served through Alibaba Cloud Model Studio) and is instrumented end to end with **Sentry Agent Tracing** (`@sentry/node` v11.28.0).
 
-Two isolated Node.js processes keep OpenTelemetry `TracerProvider` instances from colliding:
+Two isolated Node.js processes keep their OpenTelemetry `TracerProvider` instances from colliding:
 
 ```text
 ┌────────────────────────────────────┐      ┌──────────────────────────────────────────┐
 │  otel-sandbox (:4100)              │      │  agent-server (:4200)                    │
 │  Pure @opentelemetry/sdk-trace-node│◄────►│  @sentry/node v11 (--import preload)     │
-│  NO Sentry SDK loaded              │ HTTP │  TraceDetective-v1  vs  TraceDetective-v2│
+│  NO Sentry SDK loaded              │ HTTP │  v1, v2 and 5 leave-one-out variants     │
 │                                    │      │  deepseek-v4-flash-0731 + ToolLoopGuard  │
-│  11 simulated microservices        │      │  + Sentry.setConversationId()            │
+│  Simulated microservices           │      │  + Sentry.setConversationId()            │
 │  → In-memory OTLP store + logs     │      │  → Exports spans to Sentry Cloud         │
 └────────────────────────────────────┘      └──────────────────────────────────────────┘
 ```
 
-I tested **v1 (Before)** and **v2 (After)** against **12 real-span OpenTelemetry scenarios** across four classes:
+**12 core scenarios** in four classes, unchanged from the first post:
 
-- **Class A · Tail-sampling blindspots (3 cases):** Failing downstream spans (`payment-service`, `fraud-service`, `tax-service`) are dropped by simulated tail sampling. The parent `order-service` span carries **no `rpc.peer.service` spoiler**, and the legacy downstream logger omits `traceId` — leaving an unexplained ~320–460 ms gap while error logs survive only under `order.id`.
-- **Class B · Broken async `traceparent` propagation (3 cases):** The HTTP producer returns `200 OK` with zero errors. The queue consumer (`inventory-worker`, `webhook-worker`, `notification-worker`) starts a separate orphan trace using `ROOT_CONTEXT`, correlated only by `order.id`.
-- **Class C · Multi-turn trace switching (3 cases):** Two verbose 10+ span traces investigated inside one conversation session, testing raw OTLP JSON prompt bloat and cross-trace contamination.
-- **Class D · Healthy controls (3 cases):** Clean checkout, expected HTTP `400` expired coupon, and a Redis cache miss that fell back gracefully to PostgreSQL.
+- **A · Dropped spans (3):** a tail-sampling blind spot. The failing downstream span (`payment-service`, `fraud-service`, `tax-service`) was dropped. The parent span names no peer, and the downstream logger writes no `traceId`, so only an unexplained 320–460 ms gap is left.
+- **B · Broken async `traceparent` (3):** the HTTP request returns `200 OK`. The queue consumer starts an orphan trace that is linked to the request only by `order.id`.
+- **C · Multi-turn trace switching (3):** two verbose traces investigated in one conversation.
+- **D · Healthy controls (3):** a clean checkout, an expected `400` for an expired coupon, and a cache miss that fell back cleanly.
+
+**5 held-out scenarios**, committed after the agent and detector were frozen (freeze `20044aa`, held-out set `a9b35fe`):
+
+| | Scenario | Independent? |
+| :--- | :--- | :--- |
+| H1 | A healthy request whose `recommendation-service` span was sampled away. The right answer is "nothing failed". | yes |
+| H2 | `ledger-worker` consumes in a new trace with a span link back. The accounting API rejects the entry with `422`. | no [1] |
+| H3 | `order-service` spends 430 ms rendering a PDF in-process and fails its own budget. The gap is not a missing span. | yes |
+| H4 | `refund-worker` consumes in a fresh trace with no link and no `order.id`. Only `messaging.message.id` ties the two traces. | no [1] |
+| H5 | `payment-service`'s server span was dropped. Its client call survived with a `504` and a dangling parent. | yes |
+
+[1] H2 and H4 exercise detector features that were designed with them in mind before the freeze, so they are not independent probes. After the freeze, only the answer parser used for scoring and the eval harness changed. The agent and detector code did not.
+
+**7 variants:** `v1` (before), `v2` (after), and five knock-outs that each remove one v2 change: `v2-no-integrity`, `v2-no-correlation`, `v2-no-protocol`, `v2-no-compaction`, `v2-no-guard`.
 
 ## Demo
 
-- **Interactive Static Replay (GitHub Pages, no API keys required):** https://betayyang.github.io/trace-detective/
-- **60–90s Demo Video:** `[EMBED OR LINK YOUR VIDEO HERE]`
+- **Interactive replay (GitHub Pages, no API keys needed):** https://betayyang.github.io/trace-detective/
+  Pick a run (shared store, isolated store, or the original Dec 20 run), pick a repeat, and put any two of that run's variants side by side.
 
-![TraceDetective interactive replay UI comparing v1 vs v2 on broken-async-inventory-deadlock](./screenshots/07-tracedetective-ui.png)
+![TraceDetective interactive replay comparing two variants (first version of the UI)](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/s5jnb914pb5z532irhvl.png)
 
 ## Code
 
 https://github.com/betayyang/trace-detective
 
-No Docker, Kafka, or Jaeger required — runs locally:
+No Docker, Kafka or Jaeger required. It runs locally:
 
 ```bash
 npm install
-cp .env.example .env   # add SENTRY_DSN + OpenAI-compatible API key
+cp .env.example .env   # add SENTRY_DSN + an OpenAI-compatible API key
 npm run dev            # starts otel-sandbox (:4100) + agent-server (:4200)
-npm run eval           # quick run: 12 core scenarios on v1 and v2, flushed to Sentry
-npm run eval:matrix -- --suite all --repeats 3   # 7 variants × 17 scenarios × 3 repeats, lenient + strict
+npm run eval           # quick run: 12 core scenarios on v1 and v2
+npm run eval:matrix -- --suite all --repeats 3   # 7 variants × 17 scenarios × 3 repeats
+npm run eval:matrix -- --suite all --repeats 3 --variants v1,v2,v2-no-correlation --reset-per-scenario   # store-isolation check
 ```
+
+Every matrix run writes `summary.md` and `results.json` to `docs/eval-matrix/<timestamp>/`. Both runs quoted here are committed.
 
 ## How I Traced My Agent with Sentry
 
-I initialized `@sentry/node` v11 inside a preload script (`src/agent/instrument.ts`) loaded before Express or the OpenAI SDK:
+`@sentry/node` v11 is initialized in a preload script (`src/agent/instrument.ts`) that loads before Express and the OpenAI SDK:
 
 ```ts
 import 'dotenv/config';
@@ -79,85 +111,201 @@ Sentry.init({
 });
 ```
 
-Every turn executes inside `Sentry.withIsolationScope()`, calls `Sentry.setConversationId(sessionId)` and `Sentry.setUser(...)`, and opens a parent `gen_ai.invoke_agent` span (`TraceDetective-v1` or `TraceDetective-v2`).
+Each turn runs inside `Sentry.withIsolationScope()`; the handler calls `Sentry.setConversationId(sessionId)` and opens a parent `gen_ai.invoke_agent` span.
 
-Two choices kept the Sentry waterfall clean and comparable:
+Three choices made the traces comparable and queryable:
 
-1. **Sibling model and tool spans:** Each `openai.chat.completions.create()` call (auto-instrumented as `gen_ai.chat` by `openAIIntegration`) finishes *before* any tool executes. Tools run inside manual `gen_ai.execute_tool` spans recording `gen_ai.tool.name`, arguments, result, and `tool.result_bytes`, so model latency never absorbs tool latency.
-2. **Versioned agent names:** Distinct `gen_ai.agent.name` values (`TraceDetective-v1` vs `TraceDetective-v2`) let Sentry plot both versions cleanly inside **Dashboards → AI Agents** and **Explore → Agents**.
+1. **Model and tool spans are siblings.** Each `openai.chat.completions.create()` call (auto-instrumented as `gen_ai.chat`) finishes before any tool runs. Tools run in manual `gen_ai.execute_tool` spans, so model latency never absorbs tool latency.
+2. **One `gen_ai.agent.name` per variant.** Seven names (`TraceDetective-v1` … `TraceDetective-v2-no-guard`) let Explore group any metric by variant.
+3. **Failure signals are span attributes, not log lines:**
+   - `tool.result_count`, `tool.result_empty` and `tool.result_bytes` on every `gen_ai.execute_tool` span;
+   - `guardrail.empty_tool_loop_tripped` on `invoke_agent` when the loop guard blocks a call;
+   - `trace_detective.max_steps_exceeded` when the step cap ends a run. v2 also sets the span status to `error`. v1 keeps the old silent `ok` on purpose, behind a feature flag, so the before/after stays honest.
+
+The matrix runs went to their own Sentry environment (`eval-matrix`), so nothing mixes with dev traffic.
 
 ## What the Traces Showed
 
-### 1. Full 12-scenario benchmark: v1 (Before) vs v2 (After)
+### 1. The first run: 25 guesses, zero errors (Dec 20)
 
-Exact client-side totals recorded in `docs/eval-summary.md` (`deepseek-v4-flash-0731`, strict rubric):
+On `broken-async-inventory-deadlock`, the request trace was entirely green. The failing `inventory-worker` ran in an orphan trace that was linked to the request only by `order.id`. v1 could filter logs only by service and trace ID. Every guess came back `{"count":0,"logs":[]}` with `200 OK`. The run: **26 tool calls, 25 of them log queries, 35,717 input tokens, 13.50 s, 69 spans, `Issues: 0`**, and the answer `unknown`.
 
-| Metric | v1 (Before) | v2 (After) | Change |
-| :--- | ---: | ---: | ---: |
-| Root-cause accuracy | 6/12 (50.0%) | 12/12 (100%) | **+50.0 pp** |
-| Avg input tokens / case | 22,891 | 5,010 | **-78%** |
-| Avg output tokens / case | 1,119 | 520 | **-54%** |
-| Avg tool payload bytes | 16,528 B | 2,631 B | **-84%** |
-| Avg latency / case | 8,994 ms | 5,199 ms | **-3,795 ms (-42%)** |
-| P95 latency / case | 15,607 ms | 7,482 ms | **-8,125 ms (-52%)** |
-| Total est. cost (local estimator) | $0.0883 | $0.0221 | **-75%** |
+`Tool Errors: No data to plot.` An empty `200 OK` is invisible to default error monitoring.
 
-`v2` beat `v1` on **every single scenario** — even the healthy controls (`healthy-checkout`: `5,072 -> 3,003` input tokens, **-41%**; `cache-miss-fallback-ok`: `3,510 -> 2,793`, **-20%**).
+![Sentry AI Agents Tool Details: query_service_logs called 90 times, no tool errors](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/wt1cadjf9kd9r21o4r44.png)
 
-*(Total Sentry-calculated provider cost for the entire 4-minute eval window was just **$0.014** on `deepseek-v4-flash-0731`, thanks in part to `94K` cached input tokens captured on `Model Details`.)*
+![v1's 69-span waterfall on broken-async-inventory-deadlock (trace caccabbf754641878db90d141ba40abd)](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/5qw2g435zugcoaabigyu.png)
 
-### 2. What went wrong in `v1` — all 3 failure classes broke it
+### 2. The five changes in v2
 
-- **Class A · Tail-sampling blindspot (`0/3` passed):** With no `rpc.peer.service` spoiler on `order-service` and no `traceId` on the legacy downstream logger, `v1` blamed the innocent parent **`order-service`** on all three missing-span incidents (`payment-service` 504, `fraud-service` 503, `tax-service` 429).
-- **Class B · Broken async `traceparent` (`1/3` passed, massive token burn):**
-  On `broken-async-inventory-deadlock` (Sentry trace `caccabbf754641878db90d141ba40abd`), the primary trace was 100% green. `TraceDetective-v1` panicked into **26 tool calls** — **25 `query_service_logs` guesses** — burning **35,717 input tokens** over **13.50s** (`69` spans, **`Issues: 0`**) before hitting max steps and returning `unknown`. On `broken-async-email-poison-pill`, `v1` burned **19,289 input tokens** and blamed `order-service`.
-- **Class C · Multi-turn context bloat & contamination (`2/3` passed):**
-  On `multi-turn-checkout-then-refund`, dumping raw verbose OTLP JSON (`27.3 KB` + `22.5 KB`) ballooned `v1` to **66,055 input tokens** and leaked **`card issuer`** from Turn 1 into Turn 2's refund diagnosis.
+| Change | What it does | Knock-out |
+| :--- | :--- | :--- |
+| **Integrity audit** | `get_trace_summary` strips K8s and SDK noise and adds `isComplete`, `unexplainedGapMs`, `gapParentService` and `brokenAsyncOrderIds`, computed from span topology | `v2-no-integrity` |
+| **Correlation tools** | `find_related_traces("order.id", …)`, `order_id` and `level` log filters, `get_span_detail` | `v2-no-correlation` |
+| **Diagnosis protocol** | A branching prompt with early stop: one tool call on a complete, healthy trace | `v2-no-protocol` |
+| **Turn compaction** | Earlier turns' tool output collapses to one-line digests, and each turn is tagged `[ACTIVE_TRACE_ID=…]` | `v2-no-compaction` |
+| **ToolLoopGuard** | Blocks repeated `(tool, args)` calls and trips after 3 empty results in a row | `v2-no-guard` |
 
-### 3. How I fixed it (`TraceDetective-v2`)
+The integrity and correlation knock-outs keep v2's prompt, which still asks for the missing field or tool. They measure "v2 with that piece missing", not the piece's isolated value.
 
-Every fix came directly from inspecting Sentry spans and conversations:
+### 3. v1 vs v2, three repeats
 
-1. **Embedded integrity audit + strict early-stop (`get_trace_summary`):** Instead of forcing a second tool round-trip for `inspect_trace_completeness`, `get_trace_summary` strips noisy K8s/host/SDK metadata (**-82% to -88%** smaller payloads) and embeds a compact `integrity` object (`isComplete`, `unexplainedGapMs`, `gapParentService`, `brokenAsyncOrderIds`). Healthy and complete traces early-stop in **1 tool call**.
-2. **Business-key correlation (`find_related_traces` + `order_id` log filter):** Turns 25 blind log guesses into deterministic lookups. On `broken-async-inventory-deadlock`, `v2` dropped from **69 spans / 35,717 input tokens / FAILED** to **3 tool calls / 5,310 input tokens (-85%) / 6.1s (-55%) / PASSED**, finding `inventory-worker`'s `ERROR 40P01 PostgresDeadlockError` in orphan trace `17df7c6e27e2aa3004c8dc6922c91a03`.
-3. **Turn compaction + active `trace_id` anchoring:** Prior-turn tool payloads collapse to one-line digests and every turn tags `[ACTIVE_TRACE_ID=...]`. On `multi-turn-checkout-then-refund`, input tokens dropped from **66,055 -> 7,849 (-88%)** with zero cross-trace carryover (`2` tool calls total across both turns).
-4. **Generic empty-tool loop circuit breaker (`ToolLoopGuard`):** Blocks duplicate `(tool, args)` calls and trips after **3 consecutive empty tool results**, tagging `guardrail.empty_tool_loop_tripped=true` on the Sentry span so blind shotgun loops can't silently burn budgets in production.
+Main run: shared store (all 17 scenarios' traces sit in one sandbox store), 3 repeats, commit `bf91583`.
+
+| Metric | v1 | v2 |
+| :--- | ---: | ---: |
+| Strict accuracy, core (36 runs) | 16/36 (44%) | **33/36 (92%)** |
+| Lenient accuracy, core | 17/36 (47%) | 36/36 (100%) |
+| Strict accuracy, held-out (15 runs) | 9/15 (60%) | 12/15 (80%) |
+| Avg input tokens per run, core | 20,737 | **5,150 (−75%)** |
+| Avg input tokens per run, held-out | 11,075 | 6,777 (−39%) |
+| Avg tool calls per run, core | 7.6 | 2.1 |
+| p50 / p95 latency, core | 8.8 s / 15.3 s | 5.3 s / 8.1 s |
+| Step-cap hits (51 runs) | 5 | 0 |
+| Cost per run at list price (51 runs) [2] | $0.0045 | $0.0016 (−63%) |
+
+[2] Token counts come from Sentry's `gen_ai.chat` spans and match my local logs exactly. They are priced at Alibaba Model Studio's published Singapore rate for `deepseek-v4-flash-0731` in peak hours, when this run took place: $0.44 per 1M input tokens, $1.32 per 1M output tokens, and cache hits at 10% of the input price. This is list price, not my bill. Over the same 51 runs, cost falls less than input tokens (−63% vs −69%): about 70% of input tokens were cheap cache hits, so output, priced at three times input and down only 43%, is a large share of the bill.
+
+**Strict vs lenient.**
+- *Lenient* was the scoring in the first post: the answer only has to name the right service somewhere.
+- *Strict* parses the `Suspected root cause service:` line, and that line must be correct.
+- On failure scenarios, both also require the scenario's diagnostic keywords (for example `429` or `timeout`), matched literally.
+
+All three of v2's strict misses on the core suite are the same scenario: turn 2 of the HMAC case. There v2 names `client`, the external webhook sender, as the cause of an invalid HMAC signature, and the rubric expects `payment-service`. I think v2's reading is defensible. It still counts as a miss.
+
+**Store-isolation check** (commit `e521a08`: the sandbox holds only the scenario being diagnosed). Strict core is v1 17/36 vs v2 33/36, held-out 10/15 vs 12/15, and tokens fall by 73%. The two setups can bias results in different ways, so I show them side by side and never pool them.
+
+**v2 is not cheaper everywhere.** On H1 it spends 7,157 tokens against v1's 3,645, because it investigates the sampling gap before concluding that nothing failed. On the `400` control the two are equal.
+
+![Explore, grouped by gen_ai.agent.name: average input tokens and p50 latency per agent turn](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
+
+*Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages about 15.2K input tokens per turn, v2 about 4.8K.*
+
+### 4. Which fix mattered: leave-one-out ablation
+
+Shared store, strict scoring, 3 repeats per cell:
+
+| Variant | Core (36) | Held-out (15) | Class A: dropped span (9) | Class B: broken async (9) | Input tokens per run, core | Tool calls per run, core | p95, core |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v2 | 33 | 12 | 9 | 9 | 5,150 | 2.1 | 8.1 s |
+| −integrity | 29 | 11 | **5** | 9 | 4,785 | 1.8 | 8.6 s |
+| −correlation [3] | 29 | 14 [3] | 8 | **6** | 5,554 | 2.7 | 12.3 s |
+| −protocol | 30 [4] | 13 | **5** [4] | 9 | **8,837** | **5.8** | **15.1 s** |
+| −compaction | 32 | 12 | 9 | 9 | 5,713 | 2.2 | 7.8 s |
+| −guard | 33 | 11 | 9 | 9 | 5,431 | 2.2 | 7.7 s |
+
+- **Integrity audit and protocol do the diagnostic work on dropped spans.** Remove the audit and class A falls from 9/9 to 5/9; remove the protocol and it falls to 6/9, once the scoring miss [4] is counted. Every genuine miss blames the parent `order-service` again.
+- **Protocol is the main cost lever.** Without it, tokens rise 72%, tool calls almost triple, and p95 nearly doubles.
+- **Correlation carries broken-async**: 9/9 → 6/9 in the shared run and 3/9 in the isolated run. That drop happens even though a leak helps this variant [3].
+- **Compaction and guard don't measurably move accuracy.** Compaction cuts multi-turn tokens by about 17% (8,890 → 7,401). Without the guard, v2 gets one H4 run right (1/3 vs 0/3). That run needed 9 tool calls, and the guard would have stopped it at call 6. It also drops to 1/3 on H1, but that is not the guard: the guard never fires on H1 (no repeated calls, at most two empty results in a row), so the same code path scored 3/3 in one variant and 1/3 in the other. That is run-to-run noise, and a reminder of how far n = 3 can swing.
+
+[3] **Known leak.** With correlation removed, `query_service_logs` silently ignores the `order_id` and `level` filters that the v2 prompt still asks for, and returns unfiltered logs. That gives the model extra evidence, so this row overstates the variant. Treat its 14/15 held-out score as an artifact.
+
+[4] **One scoring false negative.** On `missing-span-payment-timeout`, one −protocol run named `payment-service` correctly but wrote "timed out", and the rubric matches the keyword `timeout` literally. Counted as a pass, −protocol is 31/36 on core and 6/9 on class A. I left the scorer and the recorded numbers unchanged.
+
+### 5. Held-out, split by independence
+
+| | v1 (shared / isolated) | v2 (shared / isolated) |
+| :--- | :---: | :---: |
+| H1, H3, H5 (independent) | 9/9 · 8/9 | 9/9 · 9/9 |
+| H2 (co-designed) | 0/3 · 0/3 | 3/3 · 3/3 |
+| H4 (co-designed) | 0/3 · 2/3 | 0/3 · 0/3 |
+
+On the independent probes, v2 doesn't overfit, but it doesn't beat v1 either. In the shared run, its whole held-out lead comes from H2, a scenario designed alongside the detector. The honest claim is "v2 didn't break the independent probes", not "v2 generalizes better".
+
+### 6. Where v2 loses: H4
+
+H4's consumer trace carries only `messaging.message.id`: no `order.id` and no span link. Here is v2's tool sequence in run 1:
+
+```text
+get_trace_summary      → incomplete: producer refund.requested has no consumer
+find_related_traces    attr_key=order.id      → only the original trace
+query_service_logs     order_id, level=ERROR  → 0
+query_service_logs     order_id               → 0
+query_service_logs     service=refund-service → 0
+query_service_logs     → blocked by ToolLoopGuard
+```
+
+v2's answer even quotes the message ID (`msg_7ad00563d654`). It never searches by it, and it concludes with confidence that the message "was never consumed", blaming `refund-service`. The protocol that makes v2 fast on known shapes also keys it to `order.id`. `v2-no-protocol` explores freely and finds the orphan trace in 3 of 3 runs.
+
+The trace shows the failure honestly: 11.31 s, 21 spans, **`Issues: 0`**, and the guard attribute set.
+
+![H4, v2, run 1: a wrong answer with Issues 0](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/04-h4-v2-trace-issues-0.png)
+
+### 7. "200 OK but empty" predicts a wrong answer
+
+Shared run, all 7 variants, HMAC scenario excluded (336 runs, 56 strict failures):
+
+| Empty tool results in the run | Runs | Strict failures |
+| :--- | ---: | ---: |
+| 0 | 226 | 9 (4.0%) |
+| 1–2 | 52 | 11 (21.2%) |
+| 3 or more | 58 | 36 (62.1%) |
+
+v1 isn't just dragging the average.
+- **Within v1:** 82% (18/22) of runs with 3+ empty results fail, against 12.5% (1/8) with none.
+- **Across the six v2 variants:** 50% (18/36) against 3.7% (8/218).
+- **Isolated run:** the same pattern, 64.9% against 3.7%.
+
+![Explore: tool calls that returned 0 rows, by variant](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/02-explore-empty-results-by-variant.png)
+
+*Per tool call, same window: v1 made 220 empty tool calls, v2 19.*
+
+How well each signal works as a "this answer is probably wrong" alert (shared run, HMAC excluded; isolated run in brackets):
+
+| Signal | Precision | Recall |
+| :--- | ---: | ---: |
+| Any empty tool result | 42.7% (49.2%) | 83.9% (91.2%) |
+| 3+ empty tool results | 62.1% (64.9%) | 64.3% (70.6%) |
+| Guard tripped or step cap hit | 73.1% (80.0%) | 33.9% (35.3%) |
+
+### 8. From finding to a live Sentry alert
+
+A span with status `error` does not open an Issue by itself. A monitor does. I created a metric monitor on the high-precision signal:
+
+- **Dataset:** Spans, `count(span.duration)`, 5-minute interval, alert above 0
+- **Query:**
+
+```text
+span.op:gen_ai.invoke_agent (tags[guardrail.empty_tool_loop_tripped,boolean]:true OR tags[trace_detective.max_steps_exceeded,boolean]:true)
+```
+
+![Explore: agent turns where the guard tripped or the step cap was hit, by variant (7/5/5/4/4/2)](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/03-explore-guard-or-step-cap-by-variant.png)
+
+*v2-no-guard has no guard and never hit the step cap, so it has no bar.*
+
+The monitor was created after the matrix runs, so it never saw them. To check it, I ran a separate smoke test: H4 × v2 × 3, in its own environment. The guard tripped in 2 of the 3 runs, and a few minutes later the monitor opened **`TRACE-DETECTIVE-1`**:
+
+![The monitor firing: issue TRACE-DETECTIVE-1 with the triggered condition](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/05-monitor-fired-issue.png)
+
+It catches about a third of wrong answers, and roughly three in four of its alerts are real. That is the trade I want for something that pages. The 3+-empty-results signal catches more but is noisier, so it belongs on a dashboard.
 
 ## Traces and Screenshots
 
-### 1. Sentry AI Agents Overview (`Dec 20, 10:15–10:19 AM UTC`)
-![Sentry AI Agents Overview dashboard](./screenshots/01-ai-agents-overview.png)
+Most screenshots are inline above. The 2x originals and the exact Explore queries are in [`docs/screenshots/sentry-2026-12-21`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). Two more views from the first run (Dec 20):
 
-### 2. Sentry AI Agents Tool Details — `0` errors despite 25+ empty guesses
-`Tool Errors: No data to plot.` while `query_service_logs` took **90** calls (`2.25ms` avg) — HTTP `200` with `{"count":0,"logs":[]}` is invisible to default error monitoring.
+**v2's 3-call fix for the 25-guess scenario.** Three calls (`get_trace_summary` → `find_related_traces` → `query_service_logs`) find `inventory-worker`'s `40P01` deadlock.
 
-![Sentry AI Agents Tool Details dashboard](./screenshots/02-ai-agents-tools.png)
+![v2's three-call diagnosis of inventory-worker in Sentry](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/zuwwwxxqzb2rp791zwww.png)
 
-### 3. The smoking gun — `v1` 69-span waterfall (`caccabbf754641878db90d141ba40abd`)
-`invoke_agent TraceDetective-v1`: `Root Duration 13.50s`, `Spans 69`, `Issues 0`, packed with repeated `execute_tool query_service_logs` calls until max steps ran out.
+**A multi-turn conversation under one `gen_ai.conversation.id`.** Checkout (`payment-service` 504), then refund (`refund-service` ledger lock): 2 traces, 4 LLM calls.
 
-![v1 broken-async-inventory-deadlock 69-span Sentry waterfall](./screenshots/03-v1-retry-storm-trace.png)
-
-### 4. The fix — `v2` 3-call conversation (`eval_mxvowla3-broken-async-inventory-deadlock-v2`)
-Same scenario, same model: **`LLM Calls 3`**, **`Tokens 5.9K`**, `get_trace_summary` → `find_related_traces` → `query_service_logs`, exact `inventory-worker` PostgreSQL deadlock diagnosis.
-
-![v2 clean inventory-worker diagnosis conversation in Sentry](./screenshots/04-v2-retry-storm-conv.png)
-
-### 5. Multi-turn Conversations replay (`eval_mxvowla3-multi-turn-checkout-then-refund-v2`)
-Checkout (`payment-service` 504) → Refund (`refund-service` ledger lock conflict) under one `gen_ai.conversation.id`: **`Traces 2`**, **`LLM Calls 4`**, **`Tokens 8.6K`** — down from `v1`'s `66,055` input tokens and cross-trace leak.
-
-![Multi-turn Conversations view in Sentry](./screenshots/05-multiturn-conversation.png)
-
-### 6. Sentry AI Agents Model Details (`deepseek-v4-flash-0731`)
-Automatic cost and caching breakdown for the 4-minute eval window (`$0.014` total, `88` requests, `0` errors, `1.53s` avg, `3.50s` P95; note that dashboard rollups use Sentry's span metric sampling/extrapolation, so exact per-case totals come from `eval-results.json`).
-
-![Sentry AI Agents Model Details dashboard](./screenshots/06-ai-agents-models.png)
+![Multi-turn Conversations view in Sentry](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/1mzpsbhl1q312fgjr7s5.png)
 
 ## Bonus
 
-Inspecting the actual Sentry UI turned up two practical observability catches that I fixed directly in `src/agent/detective.ts`:
+Four things I learned along the way:
 
-1. **Silent `max_steps` failures stay green:** When `v1` exited after hitting `MAX_AGENT_STEPS`, Sentry left `invoke_agent` at `status: ok` (`Issues: 0`). In `v2`, hitting the step ceiling now explicitly calls `agentSpan.setStatus({ code: 2, message: 'max_steps_exceeded' })` and sets `error.type = 'MaxStepsExceededError'` so silent stalls trigger real alerts.
-2. **Cached input token rollup on manual parent spans:** Child `gen_ai.chat` spans (auto-instrumented by `openAIIntegration`) captured prompt cache hits (`94K` cached input tokens in the 4-minute eval window), while our manual parent `invoke_agent` span originally showed `0`. I patched `detective.ts` to roll `prompt_tokens_details.cached_tokens` up into `gen_ai.usage.cache_read.input_tokens` on the parent span as well.
+1. **A run that hits the step cap stays green.** v1's `invoke_agent` span ended `status: ok` with `Issues: 0`. v2 sets `status: error` (`max_steps_exceeded`) and `error.type = MaxStepsExceededError`. Even then, only a monitor turns that into an alert.
+2. **Cached tokens didn't reach the parent span.** The auto-instrumented `gen_ai.chat` spans recorded prompt-cache hits (94K cached input tokens in the 4-minute first run), but my manual `invoke_agent` span showed 0. `detective.ts` now rolls `prompt_tokens_details.cached_tokens` up into `gen_ai.usage.cache_read.input_tokens`.
+3. **Boolean span attributes need typed filters.** `tags[guardrail.empty_tool_loop_tripped,boolean]:true` works in Explore and in monitors. The UI chip reads `guardrail.empty_tool_loop_tripped is true`, but typing `guardrail.empty_tool_loop_tripped:true` matches nothing. Numbers work the same way: `tags[tool.result_count,number]:0`.
+4. **Check the cost estimate against your provider's price sheet.** For the 357-run matrix, Sentry's cost estimate (the `gen_ai.cost.*` values on the spans) came to $0.213. The same tokens at Alibaba's published peak rate cost $0.79, or $0.40 off-peak. Sentry's token counts matched my local logs exactly, so the gap is in the price it applies: its figure implies $0.60 per 1M output tokens, against $1.32 listed at peak and $0.66 off-peak. Trust the token counts; for dollar amounts, price the tokens yourself.
 
-Watching a single `200 OK` empty tool response quietly hijack an entire agent run — and seeing Sentry turn that invisible blind loop into a 3-call, 85%-cheaper fix — was the clearest argument for dedicated Agent Tracing I've seen.
+## What's Next
+
+- **Fix the knock-out leak and rerun `v2-no-correlation`.** A removed tool should fail loudly instead of silently dropping filters.
+- **Correlate by `messaging.message.id`**, the key v2 already reads but never searches by (H4).
+- **A trace-to-eval loop.** Any production span flagged by the monitor becomes a regression case for `npm run eval:matrix`, so Sentry evidence drives the next version instead of prompt drift.
+- **An MCP server for the OTel tools**, with `@sentry/node`'s MCP monitoring tracing calls across a real transport boundary.
+
+What's the sneakiest `200 OK` failure you've caught in an agent trace?

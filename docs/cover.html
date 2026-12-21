@@ -118,19 +118,19 @@
   <h1>Every Tool Returned <span class="green">200 OK</span>.<br/>My Agent Still <span class="red">Guessed 25 Times</span> and Gave Up.</h1>
   <div class="cards">
     <div class="card card-bad">
-      <div class="card-kicker">● Before · TraceDetective-v1</div>
-      <div class="card-metric">35,717 tokens · 6/12 (50%)</div>
-      <div class="card-sub">25 blind log calls · 13.5s latency · 0 errors logged</div>
+      <div class="card-kicker">● Before · TraceDetective-v1 · strict, 36 runs</div>
+      <div class="card-metric">16/36 · 20,737 tok/run</div>
+      <div class="card-sub">first run: 25 blind log calls · 35,717 tokens · Issues: 0</div>
     </div>
     <div class="card card-ok">
-      <div class="card-kicker">● After · TraceDetective-v2</div>
-      <div class="card-metric">5,310 tokens (-85%) · 12/12</div>
-      <div class="card-sub">3 calls · orphan trace found · inventory-worker deadlock</div>
+      <div class="card-kicker">● After · TraceDetective-v2 · strict, 36 runs</div>
+      <div class="card-metric">33/36 · 5,150 tok/run (−75%)</div>
+      <div class="card-sub">held-out 12/15 · 0 step-cap hits · p50 8.8 s → 5.3 s</div>
     </div>
   </div>
   <div class="footer">
-    <span><strong>12 OTel scenarios:</strong> 50% → 100% accuracy · -78% avg input tokens · -52% P95 latency</span>
-    <span>deepseek-v4-flash-0731 · @sentry/node v11</span>
+    <span><strong>357 traced runs:</strong> 7 variants × 17 scenarios × 3 repeats · leave-one-out ablation</span>
+    <span>deepseek-v4-flash-0731 · @sentry/node v11.28</span>
   </div>
 </body>
 </html>
