@@ -14,8 +14,13 @@ import type {
 } from '../shared/types.js';
 
 export const TAIL_SAMPLE_DROP_ATTR = '_sim.tail_sample_drop';
-export const EXPECTED_DOWNSTREAM_ATTR = 'rpc.peer.service';
+/**
+ * OTel semconv attributes a CLIENT span may carry to name the remote service
+ * (`server.service.name` is current; `peer.service` is its deprecated predecessor).
+ */
+export const EXPECTED_DOWNSTREAM_ATTRS = ['server.service.name', 'peer.service'] as const;
 export const ASYNC_DESTINATION_ATTR = 'messaging.destination.name';
+export const MESSAGE_ID_ATTR = 'messaging.message.id';
 
 const KEY_ATTRIBUTE_ALLOWLIST = new Set([
   'order.id',
@@ -26,12 +31,14 @@ const KEY_ATTRIBUTE_ALLOWLIST = new Set([
   'http.request.method',
   'http.route',
   'http.response.status_code',
-  'rpc.peer.service',
+  'server.service.name',
+  'peer.service',
   'rpc.method',
   'messaging.system',
   'messaging.destination.name',
   'messaging.operation',
-  'messaging.traceparent_propagated',
+  'messaging.operation.type',
+  'messaging.message.id',
   'db.system',
   'db.operation',
   'db.sql.table',
@@ -169,6 +176,8 @@ function buildVerboseSpanNoise(serviceName: string, spanName: string): Record<st
 export class TraceStore {
   private readonly traces = new Map<string, StoredSpan[]>();
   private readonly droppedCounts = new Map<string, number>();
+  /** `${traceId}:${spanId}` of a linked-to span -> spans that carry a link pointing at it */
+  private readonly inboundLinks = new Map<string, StoredSpan[]>();
   private readonly logs: ServiceLog[] = [];
   private logSeq = 1;
 
@@ -181,6 +190,12 @@ export class TraceStore {
     list.push(span);
     list.sort((a, b) => a.startTimeMs - b.startTimeMs);
     this.traces.set(span.traceId, list);
+    for (const link of span.links ?? []) {
+      const key = `${link.traceId}:${link.spanId}`;
+      const linking = this.inboundLinks.get(key) ?? [];
+      linking.push(span);
+      this.inboundLinks.set(key, linking);
+    }
   }
 
   addLog(entry: Omit<ServiceLog, 'id' | 'timestampMs'> & { timestampMs?: number }): ServiceLog {
@@ -291,15 +306,21 @@ export class TraceStore {
       (best, g) => (!best || g.gapDurationMs > best.gapDurationMs ? g : best),
       undefined,
     );
+    const boundaries = completeness?.asyncBoundaries ?? [];
     const brokenAsyncOrderIds = Array.from(
       new Set(
-        (completeness?.asyncBoundaries ?? [])
-          .filter((b) =>
-            spans.some((s) => s.spanId === b.spanId && s.attributes['messaging.traceparent_propagated'] === false),
-          )
+        boundaries
+          .filter((b) => b.consumerResolution === 'unresolved')
           .map((b) => b.orderId)
           .filter((id): id is string => Boolean(id)),
       ),
+    );
+    const linkedAsyncConsumers = boundaries.flatMap((b) =>
+      (b.linkedConsumers ?? []).map((c) => ({
+        destination: b.destination,
+        consumerTraceId: c.traceId,
+        consumerService: c.service,
+      })),
     );
 
     return {
@@ -316,6 +337,7 @@ export class TraceStore {
         unexplainedGapMs: largestGap?.gapDurationMs ?? 0,
         gapParentService: largestGap?.parentService,
         brokenAsyncOrderIds,
+        linkedAsyncConsumers,
         warnings: completeness?.warnings ?? [],
       },
       spans: compactSpans,
@@ -375,33 +397,64 @@ export class TraceStore {
     const asyncBoundaries: TraceCompletenessReport['asyncBoundaries'] = [];
     const warnings: string[] = [];
 
+    const hasConsumerDescendant = (spanId: string): boolean => {
+      const stack = [...(childrenByParent.get(spanId) ?? [])];
+      while (stack.length > 0) {
+        const c = stack.pop()!;
+        if (c.kind === 'CONSUMER') return true;
+        stack.push(...(childrenByParent.get(c.spanId) ?? []));
+      }
+      return false;
+    };
+
     for (const s of spans) {
-      const dest = s.attributes[ASYNC_DESTINATION_ATTR];
-      if (s.kind === 'PRODUCER' || typeof dest === 'string') {
+      // Async boundary resolution is derived from span structure only (no fault label is read):
+      //   in-trace   — a CONSUMER span descends from this PRODUCER (traceparent propagated + extracted)
+      //   linked     — a CONSUMER in another trace carries a span link back to this PRODUCER
+      //                (the OTel messaging-semconv way to connect a new trace to its creation context)
+      //   unresolved — neither: the consumer either never ran or started a fresh trace with no link back
+      if (s.kind === 'PRODUCER') {
+        const dest = s.attributes[ASYNC_DESTINATION_ATTR];
+        const destination = typeof dest === 'string' ? dest : s.name;
         const orderId = typeof s.attributes['order.id'] === 'string' ? s.attributes['order.id'] : undefined;
+        const messageId = typeof s.attributes[MESSAGE_ID_ATTR] === 'string' ? s.attributes[MESSAGE_ID_ATTR] : undefined;
+        const linkedConsumers = (this.inboundLinks.get(`${s.traceId}:${s.spanId}`) ?? [])
+          .filter((l) => l.traceId !== s.traceId)
+          .map((l) => ({ traceId: l.traceId, spanId: l.spanId, service: l.serviceName }));
+        const consumerResolution: TraceCompletenessReport['asyncBoundaries'][number]['consumerResolution'] =
+          hasConsumerDescendant(s.spanId) ? 'in-trace' : linkedConsumers.length > 0 ? 'linked' : 'unresolved';
         asyncBoundaries.push({
           spanId: s.spanId,
           service: s.serviceName,
-          destination: typeof dest === 'string' ? dest : s.name,
+          destination,
           orderId,
+          messageId,
+          consumerResolution,
+          ...(linkedConsumers.length > 0 ? { linkedConsumers } : {}),
         });
-        if (s.attributes['messaging.traceparent_propagated'] === false) {
+        if (consumerResolution === 'unresolved') {
+          const keys = [
+            orderId ? `order.id="${orderId}"` : undefined,
+            messageId ? `${MESSAGE_ID_ATTR}="${messageId}"` : undefined,
+          ].filter(Boolean);
           warnings.push(
-            `Async boundary "${typeof dest === 'string' ? dest : s.name}" in ${s.serviceName} has messaging.traceparent_propagated=false — downstream consumer likely ran in a separate orphan trace. Search related traces by order.id="${orderId ?? 'unknown'}".`,
+            `Async boundary "${destination}" in ${s.serviceName}: PRODUCER span has no CONSUMER span in this trace and no span link points back to it — the consumer likely started a separate trace without extracting traceparent. Search related traces by a correlation key on the producer (${keys.length > 0 ? keys.join(', ') : 'none recorded'}).`,
+          );
+        } else if (consumerResolution === 'linked') {
+          warnings.push(
+            `Async boundary "${destination}" in ${s.serviceName}: consumer runs in a separate trace reached via span link (${linkedConsumers.map((c) => `${c.service} trace ${c.traceId}`).join(', ')}).`,
           );
         }
       }
 
-      // Compute uncovered intervals inside this span (only when span lasts >= 250ms and is not purely local work)
-      const isExpectedLocalWork = s.attributes['span.local_work'] === true;
+      // Compute uncovered intervals inside this span (only when the uncovered window is >= 250ms)
       const children = (childrenByParent.get(s.spanId) ?? [])
         .map((c) => [c.startTimeMs, c.endTimeMs] as [number, number])
         .sort((a, b) => a[0] - b[0]);
 
-      const expectedPeer =
-        typeof s.attributes[EXPECTED_DOWNSTREAM_ATTR] === 'string'
-          ? (s.attributes[EXPECTED_DOWNSTREAM_ATTR] as string)
-          : undefined;
+      const expectedPeer = EXPECTED_DOWNSTREAM_ATTRS.map((k) => s.attributes[k]).find(
+        (v): v is string => typeof v === 'string',
+      );
 
       // Merge child intervals
       const merged: Array<[number, number]> = [];
@@ -429,7 +482,7 @@ export class TraceStore {
       }
 
       const gapThresholdMs = expectedPeer ? 180 : 250;
-      if (!isExpectedLocalWork && largestGap && largestGap.dur >= gapThresholdMs && (expectedPeer || s.kind === 'CLIENT' || s.kind === 'SERVER')) {
+      if (largestGap && largestGap.dur >= gapThresholdMs && (expectedPeer || s.kind === 'CLIENT' || s.kind === 'SERVER')) {
         // Avoid flagging root api-gateway solely because its child already reported the same gap
         const childAlreadyCoversWait =
           children.length > 0 && largestGap.dur < s.durationMs * 0.6 && !expectedPeer;
@@ -475,7 +528,7 @@ export class TraceStore {
       danglingParentIds.length === 0 &&
       orphanSpans.length === 0 &&
       unexplainedTimeGaps.length === 0 &&
-      !warnings.some((w) => w.includes('traceparent_propagated=false'));
+      !asyncBoundaries.some((b) => b.consumerResolution === 'unresolved');
 
     return {
       traceId,
@@ -545,6 +598,7 @@ export class TraceStore {
   clear(): void {
     this.traces.clear();
     this.droppedCounts.clear();
+    this.inboundLinks.clear();
     this.logs.length = 0;
   }
 }
@@ -598,6 +652,9 @@ export class InMemoryOtlpExporter implements SpanExporter {
         },
         resourceAttributes: buildVerboseResourceAttributes(serviceName),
         events,
+        ...(span.links.length > 0
+          ? { links: span.links.map((l) => ({ traceId: l.context.traceId, spanId: l.context.spanId })) }
+          : {}),
       };
 
       this.store.addSpan(stored, dropByTailSampler);

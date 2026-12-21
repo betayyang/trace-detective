@@ -3,6 +3,7 @@ import express, { type Request, type Response } from 'express';
 import {
   SCENARIOS,
   createSandboxRuntime,
+  scenariosForSuite,
   getScenarioGroundTruth,
   triggerScenario,
 } from './scenarios.js';
@@ -25,9 +26,12 @@ app.get('/health', (_req: Request, res: Response) => {
   });
 });
 
-app.get('/scenarios', (_req: Request, res: Response) => {
+app.get('/scenarios', (req: Request, res: Response) => {
+  // Default stays "core" so the demo UI keeps showing the original 12
+  const suiteParam = String(req.query.suite || 'core');
+  const suite = suiteParam === 'heldout' || suiteParam === 'all' ? suiteParam : 'core';
   res.json({
-    scenarios: SCENARIOS.map((s) => s.metadata),
+    scenarios: scenariosForSuite(suite).map((s) => ({ ...s.metadata, suite: s.metadata.suite ?? 'core' })),
   });
 });
 

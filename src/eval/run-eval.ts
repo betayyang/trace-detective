@@ -32,18 +32,20 @@ export function scoreTurn(
   const requiredKeywords = check?.requiredKeywords ?? gt.requiredKeywords;
   const forbiddenKeywords = check?.forbiddenKeywords ?? [];
 
-  const svcMatched =
-    acceptedServices.some((s) => response.suspectedService.toLowerCase() === s.toLowerCase()) ||
-    (!check && acceptedServices.some((s) => s === 'none' || s === 'client') &&
-      acceptedServices.some((s) => response.suspectedService.toLowerCase().includes(s.toLowerCase()))) ||
-    acceptedServices.some((s) => lower.includes(s.toLowerCase()));
+  const exactSvc = acceptedServices.some((s) => response.suspectedService.toLowerCase() === s.toLowerCase());
+  const svcMatched = gt.strictService
+    ? exactSvc
+    : exactSvc ||
+      (!check && acceptedServices.some((s) => s === 'none' || s === 'client') &&
+        acceptedServices.some((s) => response.suspectedService.toLowerCase().includes(s.toLowerCase()))) ||
+      acceptedServices.some((s) => lower.includes(s.toLowerCase()));
 
   if (!svcMatched) {
     notes.push(`Expected service matching [${acceptedServices.join(', ')}], got "${response.suspectedService}"`);
   }
 
   const missingKw = requiredKeywords.filter((k) => !lower.includes(k.toLowerCase()));
-  const strictClass = gt.expectedFailureClass === 'broken-async' || gt.expectedFailureClass === 'missing-span';
+  const strictClass = ['broken-async', 'missing-span', 'async-linked', 'local-work'].includes(gt.expectedFailureClass);
   const kwOk = strictClass ? missingKw.length === 0 : (svcMatched || missingKw.length === 0);
   if (missingKw.length > 0 && !kwOk) {
     notes.push(`Missing diagnostic keywords: ${missingKw.join(', ')}`);

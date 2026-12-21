@@ -1,12 +1,13 @@
 import * as Sentry from '@sentry/node';
 import OpenAI from 'openai';
 import type {
-  AgentMode,
+  AgentVariant,
   DiagnoseRequest,
   DiagnoseResponse,
   ToolCallRecord,
 } from '../shared/types.js';
-import { executeAgentTool, getToolDefinitions } from './tools.js';
+import { countToolResult, executeAgentTool, getToolDefinitions } from './tools.js';
+import { ALL_VARIANTS, VARIANT_FEATURES, agentNameFor } from './variants.js';
 
 export const DEFAULT_MODEL = process.env.MODEL_NAME || 'qwen3-32b';
 export const DEFAULT_BASE_URL =
@@ -25,6 +26,15 @@ Protocol (strictly follow early-stop rules to minimize latency and tokens):
 3. If integrity.unexplainedGapMs > 0 (dropped downstream span), NEVER blame integrity.gapParentService. Call query_service_logs(order_id=<businessKeys["order.id"]>, level="ERROR") ONCE to reveal the dropped downstream culprit, then immediately answer.
 4. If integrity.brokenAsyncOrderIds is non-empty, call find_related_traces("order.id", order_id) and query_service_logs(order_id=order_id, level="ERROR") in parallel (only call get_trace_summary on the orphan trace if needed), then immediately answer.
 5. In multi-turn sessions, [ACTIVE_TRACE_ID=...] in the current turn is authoritative — never carry over prior-turn root causes.
+
+End concisely with:
+- Suspected root cause service: <exact service name, or "none" / "client">
+- Failure mechanism: <concise error code / dropped span / broken traceparent / healthy>
+- Recommended fix: <1–2 actionable lines>`;
+
+/** Ablation (v2-no-protocol): same v2 tools and output format, without the branching / early-stop protocol. */
+const GENERIC_SUMMARY_TOOLS_PROMPT = `You are TraceDetective, an on-call microservice incident diagnosis assistant.
+Use the available tools to inspect the OpenTelemetry trace and identify the root cause service.
 
 End concisely with:
 - Suspected root cause service: <exact service name, or "none" / "client">
@@ -57,16 +67,9 @@ export class ToolLoopGuard {
   }
 
   recordResult(content: string): void {
-    try {
-      const parsed = JSON.parse(content) as Record<string, unknown>;
-      const isEmptyLogs = parsed.count === 0 && Array.isArray(parsed.logs) && parsed.logs.length === 0;
-      const isEmptyMatches = Array.isArray(parsed.matches) && parsed.matches.length === 0;
-      if (isEmptyLogs || isEmptyMatches) {
-        this.emptyStreak += 1;
-        return;
-      }
-    } catch {
-      // non-JSON result resets streak
+    if (countToolResult(content) === 0) {
+      this.emptyStreak += 1;
+      return;
     }
     this.emptyStreak = 0;
   }
@@ -97,16 +100,13 @@ interface SessionState {
 
 const sessions = new Map<string, SessionState>();
 
-function getSessionKey(sessionId: string, mode: AgentMode): string {
-  return `${mode}:${sessionId}`;
+function getSessionKey(sessionId: string, variant: AgentVariant): string {
+  return `${variant}:${sessionId}`;
 }
 
-export function resetSession(sessionId: string, mode?: AgentMode): void {
-  if (mode) {
-    sessions.delete(getSessionKey(sessionId, mode));
-  } else {
-    sessions.delete(getSessionKey(sessionId, 'v1'));
-    sessions.delete(getSessionKey(sessionId, 'v2'));
+export function resetSession(sessionId: string, variant?: AgentVariant): void {
+  for (const v of variant ? [variant] : ALL_VARIANTS) {
+    sessions.delete(getSessionKey(sessionId, v));
   }
 }
 
@@ -178,7 +178,10 @@ export function compactMessagesForNextTurn(messages: ChatMessage[], currentTurnS
 }
 
 export function inferSuspectedService(answer: string): string {
-  const lower = answer.toLowerCase();
+  // Models often bold or code-format the label ("**Suspected root cause service:** none"):
+  // strip inline markdown emphasis / code marks before matching.
+  const text = answer.replace(/\*\*|__|`/g, '');
+  const lower = text.toLowerCase();
   const knownServices = [
     'payment-service',
     'inventory-worker',
@@ -192,6 +195,11 @@ export function inferSuspectedService(answer: string): string {
     'shipping-service',
     'order-service',
     'api-gateway',
+    // held-out scenario services (answer parsing only)
+    'catalog-service',
+    'recommendation-service',
+    'ledger-worker',
+    'refund-worker',
   ];
 
   // 1. Explicit structured heading/label from v2 protocol (highest precision)
@@ -201,10 +209,12 @@ export function inferSuspectedService(answer: string): string {
     /root cause(?:\s+service)?[:\s—–-]+(?:is\s+)?\*{0,2}`?([a-z0-9-]+)/i,
   ];
   for (const re of structuredPatterns) {
-    const m = answer.match(re);
+    const m = text.match(re);
     const token = m?.[1]?.toLowerCase();
     if (!token) continue;
     if (knownServices.includes(token)) return token;
+    // Any service-shaped name in the structured answer line (not only the 12 core services)
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*-(?:service|worker|gateway|api)$/.test(token)) return token;
     if (token === 'none' || token === 'healthy') return 'none';
     if (token === 'client') return 'client';
   }
@@ -219,11 +229,11 @@ export function inferSuspectedService(answer: string): string {
       new RegExp(`caused by[^.\\n]{0,50}${svc}`, 'i'),
       new RegExp(`failure[^.\\n]{0,40}${svc}`, 'i'),
     ];
-    if (patterns.some((p) => p.test(answer))) return svc;
+    if (patterns.some((p) => p.test(text))) return svc;
   }
 
   // 3. Healthy / expected client error checks
-  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly|no backend service failure)/.test(lower)) {
+  if (/(no backend outage|completely healthy|trace is healthy|no outage|recovered cleanly|no backend service failure|no backend failure|nothing failed|no service failed|did not fail|no failure (?:occurred|found|detected))/.test(lower)) {
     return 'none';
   }
   if (/(client validation|client-side|client error|expired coupon|http 400)/.test(lower) && !lower.includes('payment-service')) {
@@ -303,23 +313,30 @@ export async function runDiagnosis(
   options?: { sandboxBaseUrl?: string; model?: string; enableThinking?: boolean },
 ): Promise<DiagnoseResponse> {
   const mode = req.mode;
-  const agentName = mode === 'v1' ? 'TraceDetective-v1' : 'TraceDetective-v2';
-  const systemPrompt = mode === 'v1' ? V1_SYSTEM_PROMPT : V2_SYSTEM_PROMPT;
-  const toolDefs = getToolDefinitions(mode);
+  const variant: AgentVariant = req.variant ?? mode;
+  const features = VARIANT_FEATURES[variant];
+  const agentName = agentNameFor(variant);
+  const systemPrompt =
+    features.traceTool === 'raw'
+      ? V1_SYSTEM_PROMPT
+      : features.protocolPrompt
+        ? V2_SYSTEM_PROMPT
+        : GENERIC_SUMMARY_TOOLS_PROMPT;
+  const toolDefs = getToolDefinitions(features);
   const model = options?.model || process.env.MODEL_NAME || DEFAULT_MODEL;
   const enableThinking = options?.enableThinking ?? process.env.ENABLE_THINKING === 'true';
   const userId = req.userId || 'sre-demo-user';
 
-  const key = getSessionKey(req.sessionId, mode);
+  const key = getSessionKey(req.sessionId, variant);
   let state = sessions.get(key);
   if (!state) {
     state = { messages: [], turnCount: 0 };
     sessions.set(key, state);
   }
 
-  // Compact prior-turn tool results in v2 before appending the new turn
+  // Compact prior-turn tool results before appending the new turn
   const turnStartIdx = state.messages.length;
-  if (mode === 'v2' && state.messages.length > 0) {
+  if (features.turnCompaction && state.messages.length > 0) {
     state.messages = compactMessagesForNextTurn(state.messages, turnStartIdx);
   }
 
@@ -330,7 +347,7 @@ export async function runDiagnosis(
   }
 
   const userTurnContent =
-    mode === 'v2' && state.activeTraceId
+    features.turnCompaction && state.activeTraceId
       ? `[ACTIVE_TRACE_ID=${state.activeTraceId}${detectedOrderId ? ` | ORDER_ID=${detectedOrderId}` : ''}]\n${req.message}`
       : req.message;
 
@@ -367,13 +384,14 @@ export async function runDiagnosis(
           ),
           'gen_ai.input.messages': JSON.stringify(toSentryMessages(state.messages.slice(-1))),
           'trace_detective.mode': mode,
+          'trace_detective.variant': variant,
           'trace_detective.turn': turnNumber,
           ...(state.activeTraceId ? { 'trace_detective.target_trace_id': state.activeTraceId } : {}),
         },
       },
       async (agentSpan) => {
         const sentryTraceId = agentSpan.spanContext().traceId;
-        const loopGuard = mode === 'v2' ? new ToolLoopGuard() : null;
+        const loopGuard = features.loopGuard ? new ToolLoopGuard() : null;
 
         for (let step = 0; step < MAX_AGENT_STEPS; step++) {
           const requestMessages: ChatMessage[] = [
@@ -451,7 +469,7 @@ export async function runDiagnosis(
               toolCallId: tc.id,
               toolName: tc.function.name,
               rawArgs: tc.function.arguments,
-              mode,
+              features,
               agentName,
               sandboxBaseUrl: options?.sandboxBaseUrl,
             });
@@ -470,7 +488,7 @@ export async function runDiagnosis(
           maxStepsExceeded = true;
           finalAnswer = 'Reached maximum reasoning steps without a final conclusion.';
           // Surface silent step-ceiling exits as real errors in Sentry dashboards & alerts
-          if (mode === 'v2') {
+          if (features.stepCapError) {
             agentSpan.setStatus({ code: 2, message: 'max_steps_exceeded' });
             agentSpan.setAttribute('error.type', 'MaxStepsExceededError');
           }
@@ -497,7 +515,10 @@ export async function runDiagnosis(
         return {
           sessionId: req.sessionId,
           mode,
+          variant,
           agentName,
+          maxStepsExceeded,
+          guardTripped: loopGuard?.tripped ?? false,
           answer: finalAnswer,
           suspectedService: inferSuspectedService(finalAnswer),
           confidence: inferConfidence(finalAnswer),

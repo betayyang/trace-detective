@@ -1,10 +1,46 @@
 export type AgentMode = 'v1' | 'v2';
 
+/**
+ * v1 and v2 are presets; the v2-no-* variants switch off exactly one v2 fix each
+ * (leave-one-out ablation), so the contribution of every fix can be measured.
+ */
+export type AgentVariant =
+  | 'v1'
+  | 'v2'
+  | 'v2-no-integrity'
+  | 'v2-no-correlation'
+  | 'v2-no-protocol'
+  | 'v2-no-compaction'
+  | 'v2-no-guard';
+
+export interface AgentFeatures {
+  /** raw: get_trace dumps raw OTLP JSON; summary: get_trace_summary + get_span_detail */
+  traceTool: 'raw' | 'summary';
+  /** keep the embedded integrity block in get_trace_summary output */
+  integrityAudit: boolean;
+  /** find_related_traces + order_id / level filters on query_service_logs */
+  correlationTools: boolean;
+  /** v2 branching protocol with early-stop rules (otherwise a generic prompt) */
+  protocolPrompt: boolean;
+  /** compact prior-turn tool output + [ACTIVE_TRACE_ID] anchor */
+  turnCompaction: boolean;
+  /** ToolLoopGuard: block duplicate calls, trip after 3 consecutive empty results */
+  loopGuard: boolean;
+  /** mark the invoke_agent span as error when the step cap is hit */
+  stepCapError: boolean;
+}
+
 export type FailureClass =
   | 'missing-span'
   | 'broken-async'
   | 'multi-turn'
-  | 'healthy';
+  | 'healthy'
+  /** held-out: consumer runs in a separate trace reached through a span link */
+  | 'async-linked'
+  /** held-out: the gap is the parent's own un-instrumented work, not a dropped child */
+  | 'local-work';
+
+export type ScenarioSuite = 'core' | 'heldout';
 
 export type SpanStatusCodeLabel = 'UNSET' | 'OK' | 'ERROR';
 
@@ -44,6 +80,13 @@ export interface StoredSpan {
   attributes: Record<string, AttributeValue>;
   resourceAttributes: Record<string, AttributeValue>;
   events: SpanEvent[];
+  /** OTel span links (e.g. a messaging consumer linking back to its producer's creation context). */
+  links?: SpanLinkRef[];
+}
+
+export interface SpanLinkRef {
+  traceId: string;
+  spanId: string;
 }
 
 export interface CompactSpan {
@@ -64,7 +107,14 @@ export interface TraceIntegritySummary {
   isComplete: boolean;
   unexplainedGapMs: number;
   gapParentService?: string;
+  /**
+   * Business keys (order.id) of PRODUCER spans whose consumer could not be found:
+   * no CONSUMER descendant in this trace and no span link anywhere pointing back.
+   * Derived purely from span structure — no fault label is read.
+   */
   brokenAsyncOrderIds: string[];
+  /** Async boundaries whose consumer lives in another trace but is reachable through a span link. */
+  linkedAsyncConsumers: Array<{ destination: string; consumerTraceId: string; consumerService: string }>;
   warnings: string[];
 }
 
@@ -102,7 +152,16 @@ export interface TraceCompletenessReport {
   orphanSpans: Array<{ spanId: string; service: string; name: string }>;
   unexplainedTimeGaps: UnexplainedGap[];
   suspectedDroppedDownstream: string[];
-  asyncBoundaries: Array<{ spanId: string; service: string; destination: string; orderId?: string }>;
+  asyncBoundaries: Array<{
+    spanId: string;
+    service: string;
+    destination: string;
+    orderId?: string;
+    messageId?: string;
+    /** in-trace: consumer is a descendant in this trace; linked: consumer in another trace via span link; unresolved: neither */
+    consumerResolution: 'in-trace' | 'linked' | 'unresolved';
+    linkedConsumers?: Array<{ traceId: string; spanId: string; service: string }>;
+  }>;
   warnings: string[];
 }
 
@@ -137,6 +196,13 @@ export interface ScenarioMetadata {
   title: string;
   shortLabel: string;
   failureClass: FailureClass;
+  /** core = the original 12; heldout = written after the agent + detector were frozen */
+  suite?: ScenarioSuite;
+  /**
+   * true = the detector feature this scenario exercises was designed together with the
+   * scenario (before the freeze commit), so it is NOT an independent held-out probe.
+   */
+  coDesignedWithDetector?: boolean;
   isShowcase: boolean;
   description: string;
   promptTemplate: string;
@@ -151,6 +217,11 @@ export interface ScenarioGroundTruth {
   requiredKeywords: string[];
   /** Keywords that indicate the agent blamed the wrong innocent service */
   wrongBlameKeywords?: string[];
+  /**
+   * Strict service check: the parsed "Suspected root cause service" must equal one of
+   * acceptedServices (no substring credit). Used by every held-out scenario.
+   */
+  strictService?: boolean;
   /** For multi-turn scenarios, turn-by-turn expected checks */
   turnChecks?: Array<{
     turnIndex: number;
@@ -198,6 +269,8 @@ export interface ToolCallRecord {
   args: Record<string, unknown>;
   resultPreview: string;
   resultBytes: number;
+  /** records returned (logs / related traces / spans); 0 = an empty 200 OK */
+  resultCount?: number;
   durationMs: number;
   isError: boolean;
 }
@@ -212,6 +285,8 @@ export interface TokenUsage {
 export interface DiagnoseRequest {
   sessionId: string;
   mode: AgentMode;
+  /** Optional ablation variant; defaults to `mode`. */
+  variant?: AgentVariant;
   message: string;
   traceId?: string;
   orderId?: string;
@@ -223,7 +298,10 @@ export interface DiagnoseRequest {
 export interface DiagnoseResponse {
   sessionId: string;
   mode: AgentMode;
+  variant: AgentVariant;
   agentName: string;
+  maxStepsExceeded: boolean;
+  guardTripped: boolean;
   answer: string;
   suspectedService: string;
   confidence: 'high' | 'medium' | 'low' | 'unknown';
