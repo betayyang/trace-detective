@@ -8,6 +8,7 @@ const V2: AgentFeatures = {
   turnCompaction: true,
   loopGuard: true,
   stepCapError: true,
+  dynamicGuardHint: false,
 };
 
 export const VARIANT_FEATURES: Record<AgentVariant, AgentFeatures> = {
@@ -19,6 +20,7 @@ export const VARIANT_FEATURES: Record<AgentVariant, AgentFeatures> = {
     turnCompaction: false,
     loopGuard: false,
     stepCapError: false,
+    dynamicGuardHint: false,
   },
   v2: V2,
   'v2-no-integrity': { ...V2, integrityAudit: false },
@@ -26,6 +28,7 @@ export const VARIANT_FEATURES: Record<AgentVariant, AgentFeatures> = {
   'v2-no-protocol': { ...V2, protocolPrompt: false },
   'v2-no-compaction': { ...V2, turnCompaction: false },
   'v2-no-guard': { ...V2, loopGuard: false },
+  'v2-dynamic-hint': { ...V2, dynamicGuardHint: true },
 };
 
 export const ALL_VARIANTS = Object.keys(VARIANT_FEATURES) as AgentVariant[];

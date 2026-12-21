@@ -11,7 +11,8 @@ export type AgentVariant =
   | 'v2-no-correlation'
   | 'v2-no-protocol'
   | 'v2-no-compaction'
-  | 'v2-no-guard';
+  | 'v2-no-guard'
+  | 'v2-dynamic-hint';
 
 export interface AgentFeatures {
   /** raw: get_trace dumps raw OTLP JSON; summary: get_trace_summary + get_span_detail */
@@ -28,6 +29,8 @@ export interface AgentFeatures {
   loopGuard: boolean;
   /** mark the invoke_agent span as error when the step cap is hit */
   stepCapError: boolean;
+  /** list untried correlation keys on the trace (excluding exhausted keys) when the loop guard trips */
+  dynamicGuardHint?: boolean;
 }
 
 export type FailureClass =

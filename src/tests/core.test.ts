@@ -267,3 +267,84 @@ test('inferSuspectedService reads bold / code-formatted structured labels (real 
   assert.equal(inferSuspectedService('- **Suspected root cause service:** `ledger-worker`\n- **Failure mechanism:** HTTP 422'), 'ledger-worker');
   assert.equal(inferSuspectedService('**Suspected root cause service**: __refund-worker__'), 'refund-worker');
 });
+
+test('ToolLoopGuard dynamicHint lists untried correlation keys, omits exhausted ones, and allows a bounded pivot', () => {
+  const guard = new ToolLoopGuard({ dynamicHint: true });
+  const summaryPayload = JSON.stringify({
+    traceId: 'trace_primary',
+    businessKeys: { 'order.id': 'ord_1001_1' },
+    spans: [
+      {
+        spanId: 's1',
+        keyAttributes: {
+          'order.id': 'ord_1001_1',
+          'messaging.message.id': 'msg_abc123',
+          'service.instance.id': 'order-svc-pod-1',
+          'thread.id': '0',
+        },
+      },
+    ],
+  });
+
+  // 1. Inspect summary — observes order.id and messaging.message.id (ignores service.instance.id / thread.id)
+  assert.equal(guard.checkBeforeCall('get_trace_summary', '{"trace_id":"trace_primary"}').blocked, false);
+  guard.recordResult(summaryPayload, 'get_trace_summary', '{"trace_id":"trace_primary"}');
+
+  // 2. find_related_traces(order.id) returns ONLY the already-seen primary trace -> counts as empty + exhausts order.id
+  const relArgs = JSON.stringify({ attr_key: 'order.id', attr_value: 'ord_1001_1' });
+  assert.equal(guard.checkBeforeCall('find_related_traces', relArgs).blocked, false);
+  guard.recordResult(JSON.stringify({ matches: [{ traceId: 'trace_primary' }] }), 'find_related_traces', relArgs);
+
+  // 3. Two empty log queries reach emptyStreak === 3 and keep order.id exhausted
+  const logArgs1 = JSON.stringify({ order_id: 'ord_1001_1', level: 'ERROR' });
+  assert.equal(guard.checkBeforeCall('query_service_logs', logArgs1).blocked, false);
+  guard.recordResult('{"count":0,"logs":[]}', 'query_service_logs', logArgs1);
+  const logArgs2 = JSON.stringify({ order_id: 'ord_1001_1' });
+  assert.equal(guard.checkBeforeCall('query_service_logs', logArgs2).blocked, false);
+  guard.recordResult('{"count":0,"logs":[]}', 'query_service_logs', logArgs2);
+
+  // 4. Another log guess is blocked with a hint listing messaging.message.id and omitting order.id
+  const blocked = guard.checkBeforeCall('query_service_logs', '{"service":"refund-service"}');
+  assert.equal(blocked.blocked, true);
+  assert.equal(guard.tripped, true);
+  assert.ok(blocked.reason?.includes('messaging.message.id=msg_abc123'), blocked.reason);
+  assert.ok(!blocked.reason?.includes('order.id=ord_1001_1'), blocked.reason);
+  assert.ok(!blocked.reason?.includes('service.instance.id'), blocked.reason);
+
+  // 5. Bounded pivot using untried observed key IS allowed even while emptyStreak >= 3
+  const pivotArgs = JSON.stringify({ attr_key: 'messaging.message.id', attr_value: 'msg_abc123' });
+  assert.equal(guard.checkBeforeCall('find_related_traces', pivotArgs).blocked, false);
+  // Returning a NEW traceId resets emptyStreak so follow-up calls are allowed
+  guard.recordResult(
+    JSON.stringify({ matches: [{ traceId: 'trace_primary' }, { traceId: 'trace_orphan' }] }),
+    'find_related_traces',
+    pivotArgs,
+  );
+  assert.equal(guard.checkBeforeCall('get_trace_summary', '{"trace_id":"trace_orphan"}').blocked, false);
+
+  // 6. Negative check: if a pivot returns NO new traceId, the breaker stays latched and reports no untried keys
+  const staleGuard = new ToolLoopGuard({ dynamicHint: true });
+  staleGuard.checkBeforeCall('get_trace_summary', '{"trace_id":"trace_p"}');
+  staleGuard.recordResult(summaryPayload.replace('trace_primary', 'trace_p'), 'get_trace_summary', '{"trace_id":"trace_p"}');
+  staleGuard.checkBeforeCall('find_related_traces', relArgs);
+  staleGuard.recordResult(JSON.stringify({ matches: [{ traceId: 'trace_p' }] }), 'find_related_traces', relArgs);
+  staleGuard.checkBeforeCall('query_service_logs', logArgs1);
+  staleGuard.recordResult('{"count":0,"logs":[]}', 'query_service_logs', logArgs1);
+  staleGuard.checkBeforeCall('query_service_logs', logArgs2);
+  staleGuard.recordResult('{"count":0,"logs":[]}', 'query_service_logs', logArgs2);
+  assert.equal(staleGuard.checkBeforeCall('find_related_traces', pivotArgs).blocked, false);
+  staleGuard.recordResult(JSON.stringify({ matches: [{ traceId: 'trace_p' }] }), 'find_related_traces', pivotArgs);
+  const latched = staleGuard.checkBeforeCall('query_service_logs', '{"service":"refund-service"}');
+  assert.equal(latched.blocked, true);
+  assert.ok(latched.reason?.includes('No untried correlation keys remain'), latched.reason);
+
+  // 7. Default v2 guard behavior remains unchanged (hardcoded order.id hint)
+  const v2Guard = new ToolLoopGuard();
+  for (const svc of ['a', 'b', 'c']) {
+    v2Guard.checkBeforeCall('query_service_logs', JSON.stringify({ service: svc }));
+    v2Guard.recordResult('{"count":0,"logs":[]}', 'query_service_logs', JSON.stringify({ service: svc }));
+  }
+  const v2Blocked = v2Guard.checkBeforeCall('query_service_logs', '{"service":"d"}');
+  assert.equal(v2Blocked.blocked, true);
+  assert.ok(v2Blocked.reason?.includes('use correlation by order.id.'), v2Blocked.reason);
+});

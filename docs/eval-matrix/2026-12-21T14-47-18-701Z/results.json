@@ -1,0 +1,899 @@
+{
+  "meta": {
+    "Generated": "2026-12-21T14:48:31.886Z",
+    "Started": "2026-12-21T14:47:18.701Z",
+    "Model": "deepseek-v4-flash-0731",
+    "Base URL": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    "Suite": "heldout",
+    "Repeats": 3,
+    "Store isolation": "per scenario (only the diagnosed scenario is in the sandbox)",
+    "Git commit": "ed3e15c+dynamic-hint"
+  },
+  "variants": [
+    "v2",
+    "v2-dynamic-hint"
+  ],
+  "rows": [
+    {
+      "repeat": 1,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2",
+      "passed": false,
+      "passedStrict": false,
+      "inputTokens": 9508,
+      "outputTokens": 938,
+      "toolCalls": 6,
+      "emptyToolResults": 3,
+      "llmCalls": 5,
+      "durationMs": 12301,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-service"
+      ],
+      "sentryTraceIds": [
+        "914a979fa60a4a7fb24f800f04ba9ff3"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1061_501 never arrived. The request trace 4be811ab70cd152216b3445bb73455a2 returned 202 and looks clean. Diagnose the root cause.",
+          "passed": false,
+          "passedStrict": false,
+          "notes": [
+            "Expected service matching [refund-worker], got \"refund-service\"",
+            "Missing diagnostic keywords: refund-worker, 400"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r1-heldout-orphan-refund-message-id-v2",
+            "mode": "v2",
+            "variant": "v2",
+            "agentName": "TraceDetective-v2",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "I have enough evidence to diagnose. Let me summarize the findings.\n\n## Diagnosis\n\nThe trace `4be811ab70cd152216b3445bb73455a2` returned 202 and looks clean on the surface, but the integrity audit reveals the real problem:\n\n- **`brokenAsyncOrderIds: [\"ord_1061_501\"]`** — the `order-service` PRODUCER span (`send refund.requested`) published a message to SQS (`refund.requested`, message id `msg_964b29f56d64`), but **no CONSUMER span exists** in this trace, and no span link points back to the producer.\n- The related-trace search for `order.id=ord_1061_501` found **only the original trace** — there is **no orphan consumer trace** either. The consumer never started a trace at all.\n- Log queries for `refund-service` and `payment-service` by `order.id` returned **zero logs** — the downstream consumer never picked up / processed the message.\n\nThe 202 response is the API-gateway acknowledging the *request*, but the actual refund work happens asynchronously downstream. The message was produced to SQS but was **never consumed** — the refund pipeline never executed.\n\n---\n\n- **Suspected root cause service:** `refund-service` (the SQS consumer of `refund.requested`) — or the SQS queue itself (message stuck/unconsumed)\n- **Failure mechanism:** Broken async boundary — PRODUCER span sent `refund.requested` to SQS but no CONSUMER span or orphan trace exists; the message was never picked up, so the refund was never processed (no error, just silent non-delivery).\n- **Recommended fix:** Investigate the `refund.requested` SQS queue (message `msg_964b29f56d64`) for consumer lag, DLQ routing, or a dead/unhealthy consumer. Ensure the consumer extracts `traceparent` from the SQS message attributes so the async trace links correctly, and add a DLQ + retry/alerting so silently-dropped refund messages surface instead of disappearing.",
+            "suspectedService": "refund-service",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_e3b8df76d2c247ec81e5224b",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "4be811ab70cd152216b3445bb73455a2"
+                },
+                "resultPreview": "{\"traceId\":\"4be811ab70cd152216b3445bb73455a2\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1061_501\"},\"integrity\":…",
+                "resultBytes": 1649,
+                "resultCount": 3,
+                "durationMs": 6,
+                "isError": false
+              },
+              {
+                "id": "call_ff99403d440d42dc86cc7cf0",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1061_501"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1061_501\",\"matches\":[{\"traceId\":\"4be811ab70cd152216b3445bb73455a2\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 5,
+                "isError": false
+              },
+              {
+                "id": "call_6494c29323174ccbb6ce5902",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1061_501",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 7,
+                "isError": false
+              },
+              {
+                "id": "call_e14b1f21147f47cdab078a77",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1061_501"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 4,
+                "isError": false
+              },
+              {
+                "id": "call_b655877664bd48608de6bf0f",
+                "name": "query_service_logs",
+                "args": {
+                  "service": "refund-service",
+                  "order_id": "ord_1061_501"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_0997e90d7e7b4159a324e6e8",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop guessing and report what evidence is missing or use correlation by order.id.\"}",
+                "resultBytes": 197,
+                "durationMs": 0,
+                "isError": true
+              }
+            ],
+            "usage": {
+              "inputTokens": 9508,
+              "outputTokens": 938,
+              "totalTokens": 10446,
+              "estimatedCostUsd": 0.00346
+            },
+            "durationMs": 12301,
+            "llmCalls": 5,
+            "sentryTraceId": "914a979fa60a4a7fb24f800f04ba9ff3",
+            "activeTraceId": "4be811ab70cd152216b3445bb73455a2",
+            "turnNumber": 1,
+            "promptBytesTotal": 23539
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 1,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2-dynamic-hint",
+      "passed": true,
+      "passedStrict": true,
+      "inputTokens": 15721,
+      "outputTokens": 1074,
+      "toolCalls": 8,
+      "emptyToolResults": 2,
+      "llmCalls": 7,
+      "durationMs": 13073,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-worker"
+      ],
+      "sentryTraceIds": [
+        "4b715383431a4f50b10957c2650fa81b"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1061_501 never arrived. The request trace 4be811ab70cd152216b3445bb73455a2 returned 202 and looks clean. Diagnose the root cause.",
+          "passed": true,
+          "passedStrict": true,
+          "notes": [
+            "PASS"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r1-heldout-orphan-refund-message-id-v2-dynamic-hint",
+            "mode": "v2",
+            "variant": "v2-dynamic-hint",
+            "agentName": "TraceDetective-v2-dynamic-hint",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "I now have the complete picture. The orphan consumer trace reveals the root cause.\n\n## Diagnosis\n\nThe request trace `4be811ab70cd152216b3445bb73455a2` returned 202 cleanly because the API gateway only enqueued the refund request to SQS — it never actually processed the refund. The actual refund processing happened in a **disconnected orphan trace** (`1d3132cc6d47efd46fd8f23f8d3c5b1f`) in the `refund-worker`, which failed.\n\n**The async boundary was broken:** the producer span `send refund.requested` in `order-service` had no consumer span linked back to it (traceparent was not extracted by the consumer), so the failure was invisible in the original request trace.\n\n**The actual failure:** the `refund-worker` consumer called the payment provider's `POST /v1/refunds` and received **HTTP 400 `ChargeAlreadyRefunded`** — the charge had already been refunded previously. The refund was rejected, so the customer never received their money.\n\n---\n\n- **Suspected root cause service:** `refund-worker` (calling payment provider)\n- **Failure mechanism:** HTTP 400 `ChargeAlreadyRefunded` — the payment provider rejected the refund because the charge was already refunded; the failure was hidden because the consumer ran in an orphan trace (broken traceparent extraction) with no span link back to the producer.\n- **Recommended fix:** (1) Fix the consumer to extract/inject traceparent so async failures link back to the originating request trace (or correlate via `messaging.message.id`). (2) Investigate the duplicate-refund state — the charge for `ord_1061_501` was already refunded, so reconcile whether the customer's money was actually returned under a different refund ID, or whether the provider's refund state is inconsistent and needs manual resolution.",
+            "suspectedService": "refund-worker",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_e47abca95181433489d4f441",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "4be811ab70cd152216b3445bb73455a2"
+                },
+                "resultPreview": "{\"traceId\":\"4be811ab70cd152216b3445bb73455a2\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1061_501\"},\"integrity\":…",
+                "resultBytes": 1649,
+                "resultCount": 3,
+                "durationMs": 6,
+                "isError": false
+              },
+              {
+                "id": "call_091b821347f14bab90ed7c98",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1061_501"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1061_501\",\"matches\":[{\"traceId\":\"4be811ab70cd152216b3445bb73455a2\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_f3ee87943df445689097397f",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1061_501",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 5,
+                "isError": false
+              },
+              {
+                "id": "call_fae469de3c00409e9a737e2a",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1061_501"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_be824299184b45579822231f",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_964b29f56d64. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_cdd22e5c8e5d4645abbf8fe5",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_964b29f56d64. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_cd4d6f1593fb41adaaf05e0a",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "messaging.message.id",
+                  "attr_value": "msg_964b29f56d64"
+                },
+                "resultPreview": "{\"attrKey\":\"messaging.message.id\",\"attrValue\":\"msg_964b29f56d64\",\"matches\":[{\"traceId\":\"4be811ab70cd152216b3445bb73455a2\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"messagin…",
+                "resultBytes": 680,
+                "resultCount": 2,
+                "durationMs": 6,
+                "isError": false
+              },
+              {
+                "id": "call_e9c554d0ff194f97a04469d2",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "1d3132cc6d47efd46fd8f23f8d3c5b1f"
+                },
+                "resultPreview": "{\"traceId\":\"1d3132cc6d47efd46fd8f23f8d3c5b1f\",\"rootService\":\"refund-worker\",\"rootSpanName\":\"process refund.requested\",\"spanCount\":2,\"totalDurationMs\":56,\"errorCount\":2,\"services\":[\"refund-worker\"],\"businessKeys\":{\"refund.id\":\"rf_cda98453\"},\"integrity\":{\"isComp…",
+                "resultBytes": 1197,
+                "resultCount": 2,
+                "durationMs": 4,
+                "isError": false
+              }
+            ],
+            "usage": {
+              "inputTokens": 15721,
+              "outputTokens": 1074,
+              "totalTokens": 16795,
+              "estimatedCostUsd": 0.005315
+            },
+            "durationMs": 13073,
+            "llmCalls": 7,
+            "sentryTraceId": "4b715383431a4f50b10957c2650fa81b",
+            "activeTraceId": "4be811ab70cd152216b3445bb73455a2",
+            "turnNumber": 1,
+            "promptBytesTotal": 42380
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2",
+      "passed": false,
+      "passedStrict": false,
+      "inputTokens": 9697,
+      "outputTokens": 1074,
+      "toolCalls": 6,
+      "emptyToolResults": 3,
+      "llmCalls": 5,
+      "durationMs": 11623,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-service"
+      ],
+      "sentryTraceIds": [
+        "1552cad880e347b8a7a2d12b2cd46e9c"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1062_373 never arrived. The request trace fff9ed1f0c0b9f6b492eb1754be5341d returned 202 and looks clean. Diagnose the root cause.",
+          "passed": false,
+          "passedStrict": false,
+          "notes": [
+            "Expected service matching [refund-worker], got \"refund-service\"",
+            "Missing diagnostic keywords: refund-worker, 400"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r2-heldout-orphan-refund-message-id-v2",
+            "mode": "v2",
+            "variant": "v2",
+            "agentName": "TraceDetective-v2",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "The circuit breaker has tripped. Let me consolidate the evidence I have.\n\n## Diagnosis\n\n**Evidence gathered:**\n1. **Trace `fff9ed1f0c0b9f6b492eb1754be5341d`** is clean at the API level — 202 returned, 0 errors, 10ms duration.\n2. **Integrity audit flags `brokenAsyncOrderIds: [\"ord_1062_373\"]`** — the `send refund.requested` PRODUCER span (order-service, SQS message `msg_716885fd80e7`) has **no CONSUMER span** in this trace and no span link pointing back to it.\n3. **`find_related_traces(\"order.id\", \"ord_1062_373\")`** returned only the original trace — **no orphan consumer trace exists** for this order.\n4. **`query_service_logs(order_id=ord_1062_373)`** returned **0 logs** at any level — the consumer side never logged anything for this order.\n\n**Interpretation:**\nThe API accepted the refund request (202) and order-service successfully published the message to the `refund.requested` SQS queue. However, the downstream consumer never picked up / processed the message — there is no consumer span, no orphan trace, and no logs whatsoever on the consumer side. The message was either:\n- Never actually delivered to the queue (producer-side publish failure not surfaced), or\n- Consumed but the consumer crashed before logging/processing, or\n- The consumer service is down / not subscribed to the queue.\n\nThe refund never arrived because the async refund processing pipeline never executed after the message was published.\n\n---\n\n- **Suspected root cause service:** `refund-service` (the SQS consumer of `refund.requested`) — or the message delivery itself\n- **Failure mechanism:** Broken async boundary — PRODUCER span `send refund.requested` has no CONSUMER span, no orphan trace, and zero consumer logs for `ord_1062_373`. The refund message was published but never processed downstream.\n- **Recommended fix:** Investigate the `refund.requested` SQS queue consumer (refund-service) — verify it is running/subscribed and check for DLQ (dead-letter queue) entries for `msg_716885fd80e7`. Add traceparent extraction on the consumer and correlate by `order.id`/`messaging.message.id` so dropped async spans are visible. If the message is in the DLQ, replay it; if the consumer is down, restore it and confirm the refund executes.",
+            "suspectedService": "refund-service",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_377bb2f252cb4da29511eb02",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "fff9ed1f0c0b9f6b492eb1754be5341d"
+                },
+                "resultPreview": "{\"traceId\":\"fff9ed1f0c0b9f6b492eb1754be5341d\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1062_373\"},\"integrity\":…",
+                "resultBytes": 1648,
+                "resultCount": 3,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_356b5babb6bf4cbeaaacea8c",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1062_373"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1062_373\",\"matches\":[{\"traceId\":\"fff9ed1f0c0b9f6b492eb1754be5341d\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 4,
+                "isError": false
+              },
+              {
+                "id": "call_5a929d5220d9408f86b8deff",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1062_373",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 8,
+                "isError": false
+              },
+              {
+                "id": "call_4626fd5a1f7c46258866d30f",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1062_373"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_e875401133c24e4481935a37",
+                "name": "query_service_logs",
+                "args": {
+                  "trace_id": "fff9ed1f0c0b9f6b492eb1754be5341d"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_abc29f70794245f4950afd76",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop guessing and report what evidence is missing or use correlation by order.id.\"}",
+                "resultBytes": 197,
+                "durationMs": 0,
+                "isError": true
+              }
+            ],
+            "usage": {
+              "inputTokens": 9697,
+              "outputTokens": 1074,
+              "totalTokens": 10771,
+              "estimatedCostUsd": 0.003628
+            },
+            "durationMs": 11623,
+            "llmCalls": 5,
+            "sentryTraceId": "1552cad880e347b8a7a2d12b2cd46e9c",
+            "activeTraceId": "fff9ed1f0c0b9f6b492eb1754be5341d",
+            "turnNumber": 1,
+            "promptBytesTotal": 24075
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 2,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2-dynamic-hint",
+      "passed": true,
+      "passedStrict": true,
+      "inputTokens": 15773,
+      "outputTokens": 1040,
+      "toolCalls": 8,
+      "emptyToolResults": 2,
+      "llmCalls": 7,
+      "durationMs": 12638,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-worker"
+      ],
+      "sentryTraceIds": [
+        "f7bd929898ae490c94ff5387b6623227"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1062_373 never arrived. The request trace fff9ed1f0c0b9f6b492eb1754be5341d returned 202 and looks clean. Diagnose the root cause.",
+          "passed": true,
+          "passedStrict": true,
+          "notes": [
+            "PASS"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r2-heldout-orphan-refund-message-id-v2-dynamic-hint",
+            "mode": "v2",
+            "variant": "v2-dynamic-hint",
+            "agentName": "TraceDetective-v2-dynamic-hint",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "I now have the complete picture. The orphan consumer trace reveals the root cause.\n\n## Diagnosis\n\nThe request trace `fff9ed1f0c0b9f6b492eb1754be5341d` returned 202 and looked clean because it only captured the **producer** side of the async refund flow. The actual refund processing happened in a **disconnected orphan trace** (`4d557fb210867b3423f4c4fcafcb0339`) where the consumer started a new trace without extracting the traceparent — hence the broken async boundary flagged by the integrity audit.\n\nIn that orphan trace, the `refund-worker` consumed the SQS message (`msg_716885fd80e7`) and attempted to call the payment provider's `POST /v1/refunds`, but the provider returned **HTTP 400 `ChargeAlreadyRefunded`** — the charge had already been refunded previously. The refund was rejected, so the customer never received their money.\n\n- **Suspected root cause service:** `refund-worker` (calling payment provider)\n- **Failure mechanism:** Async traceparent dropped at the SQS consumer boundary (orphan trace), masking the real failure; the payment provider rejected the refund with HTTP 400 `ChargeAlreadyRefunded` — the charge was already refunded, so the new refund never executed.\n- **Recommended fix:** (1) Fix the async traceparent propagation in `refund-worker`'s SQS consumer so producer/consumer traces link (enables end-to-end visibility). (2) Investigate the duplicate-refund state: the charge was already refunded, so either the customer's original refund was issued under a different refund ID and this is a duplicate request, or the provider's refund state is inconsistent — reconcile with the payment provider and confirm whether the original refund actually settled to the customer's account.",
+            "suspectedService": "refund-worker",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_74c9972743184755b089fd74",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "fff9ed1f0c0b9f6b492eb1754be5341d"
+                },
+                "resultPreview": "{\"traceId\":\"fff9ed1f0c0b9f6b492eb1754be5341d\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1062_373\"},\"integrity\":…",
+                "resultBytes": 1648,
+                "resultCount": 3,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_6f50b468029349828709a44b",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1062_373"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1062_373\",\"matches\":[{\"traceId\":\"fff9ed1f0c0b9f6b492eb1754be5341d\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_7131e75f0db54d13b3a7f62e",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1062_373",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_5e46170e53164b0bb789de5e",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1062_373"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_494f3ebcdf1e484caa64bab6",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_716885fd80e7. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_7615edbb09dc4984a9e6f5ab",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_716885fd80e7. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_41893ff2d27f43529133a9bb",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "messaging.message.id",
+                  "attr_value": "msg_716885fd80e7"
+                },
+                "resultPreview": "{\"attrKey\":\"messaging.message.id\",\"attrValue\":\"msg_716885fd80e7\",\"matches\":[{\"traceId\":\"fff9ed1f0c0b9f6b492eb1754be5341d\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":10,\"errorCount\":0,\"matchedKey\":\"messagin…",
+                "resultBytes": 680,
+                "resultCount": 2,
+                "durationMs": 5,
+                "isError": false
+              },
+              {
+                "id": "call_42fa71f78e304e878a2780ca",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "4d557fb210867b3423f4c4fcafcb0339"
+                },
+                "resultPreview": "{\"traceId\":\"4d557fb210867b3423f4c4fcafcb0339\",\"rootService\":\"refund-worker\",\"rootSpanName\":\"process refund.requested\",\"spanCount\":2,\"totalDurationMs\":57,\"errorCount\":2,\"services\":[\"refund-worker\"],\"businessKeys\":{\"refund.id\":\"rf_d2c201dc\"},\"integrity\":{\"isComp…",
+                "resultBytes": 1197,
+                "resultCount": 2,
+                "durationMs": 4,
+                "isError": false
+              }
+            ],
+            "usage": {
+              "inputTokens": 15773,
+              "outputTokens": 1040,
+              "totalTokens": 16813,
+              "estimatedCostUsd": 0.0053
+            },
+            "durationMs": 12638,
+            "llmCalls": 7,
+            "sentryTraceId": "f7bd929898ae490c94ff5387b6623227",
+            "activeTraceId": "fff9ed1f0c0b9f6b492eb1754be5341d",
+            "turnNumber": 1,
+            "promptBytesTotal": 42250
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 3,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2",
+      "passed": false,
+      "passedStrict": false,
+      "inputTokens": 9730,
+      "outputTokens": 1046,
+      "toolCalls": 6,
+      "emptyToolResults": 3,
+      "llmCalls": 5,
+      "durationMs": 10334,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-service"
+      ],
+      "sentryTraceIds": [
+        "c351efeb8eed46c8aa462efc6f477284"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1063_986 never arrived. The request trace dd80bdfe1aa5ba5d00dad38f6e068ae8 returned 202 and looks clean. Diagnose the root cause.",
+          "passed": false,
+          "passedStrict": false,
+          "notes": [
+            "Expected service matching [refund-worker], got \"refund-service\"",
+            "Missing diagnostic keywords: refund-worker, 400"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r3-heldout-orphan-refund-message-id-v2",
+            "mode": "v2",
+            "variant": "v2",
+            "agentName": "TraceDetective-v2",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "The evidence is clear enough. Let me consolidate the findings.\n\n## Diagnosis\n\n**Trace integrity audit findings:**\n- `integrity.isComplete = false`\n- `brokenAsyncOrderIds = [\"ord_1063_986\"]`\n- Warning: The `refund.requested` PRODUCER span in `order-service` has **no CONSUMER span** in this trace, and no span link points back to it — the consumer started a separate trace without extracting traceparent.\n\n**Evidence gathered:**\n1. The request trace `dd80bdfe1aa5ba5d00dad38f6e068ae8` is clean (202, 0 errors, 11ms) — the API accepted the refund request and `order-service` successfully published message `msg_783b0d6cb955` to SQS queue `refund.requested`.\n2. `find_related_traces(\"order.id\", \"ord_1063_986\")` returned **only the original trace** — there is **no orphan consumer trace** for this order.\n3. `query_service_logs(order_id=ord_1063_986)` returned **0 logs** at any level, and `refund-service` ERROR logs returned **0 logs**.\n\n**Interpretation:** The producer published the message to SQS, but the downstream refund consumer never picked it up — there is no consumer span, no orphan trace, and no logs whatsoever from the consumer side. The message was either never consumed (dead-lettered / lost in the queue) or the consumer service failed silently before logging anything. The refund was never actually processed, which is why the customer never received it.\n\n---\n\n- **Suspected root cause service:** `refund-service` (the SQS consumer of `refund.requested`) — or the SQS queue itself\n- **Failure mechanism:** Broken async boundary — producer published message `msg_783b0d6cb955` to SQS `refund.requested`, but the consumer never consumed it (no consumer span, no orphan trace, zero consumer logs). The refund was never processed despite the 202 acceptance.\n- **Recommended fix:** Investigate the `refund.requested` SQS queue for unconsumed/dead-lettered messages (check DLQ and consumer health/autoscaling). Ensure the consumer extracts `traceparent` from the SQS message attributes so async processing is observable, and add consumer-side logging/alerting so a dropped message is detectable instead of silently lost.",
+            "suspectedService": "refund-service",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_0da567bc084f42028288a5d5",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "dd80bdfe1aa5ba5d00dad38f6e068ae8"
+                },
+                "resultPreview": "{\"traceId\":\"dd80bdfe1aa5ba5d00dad38f6e068ae8\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":11,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1063_986\"},\"integrity\":…",
+                "resultBytes": 1649,
+                "resultCount": 3,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_2315726f0c7f4a2abeaea9a5",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1063_986"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1063_986\",\"matches\":[{\"traceId\":\"dd80bdfe1aa5ba5d00dad38f6e068ae8\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":11,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_1af0cd779924412184120309",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1063_986",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_01a4e4364eb848e49a0fbd6c",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1063_986"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 4,
+                "isError": false
+              },
+              {
+                "id": "call_965ead6486084eea820148c0",
+                "name": "query_service_logs",
+                "args": {
+                  "service": "refund-service",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 1,
+                "isError": false
+              },
+              {
+                "id": "call_18f7c349a64a484d962c5409",
+                "name": "get_span_detail",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop guessing and report what evidence is missing or use correlation by order.id.\"}",
+                "resultBytes": 197,
+                "durationMs": 0,
+                "isError": true
+              }
+            ],
+            "usage": {
+              "inputTokens": 9730,
+              "outputTokens": 1046,
+              "totalTokens": 10776,
+              "estimatedCostUsd": 0.003613
+            },
+            "durationMs": 10334,
+            "llmCalls": 5,
+            "sentryTraceId": "c351efeb8eed46c8aa462efc6f477284",
+            "activeTraceId": "dd80bdfe1aa5ba5d00dad38f6e068ae8",
+            "turnNumber": 1,
+            "promptBytesTotal": 24011
+          }
+        }
+      ]
+    },
+    {
+      "repeat": 3,
+      "scenarioId": "heldout-orphan-refund-message-id",
+      "suite": "heldout",
+      "coDesigned": true,
+      "failureClass": "broken-async",
+      "expectedService": "refund-worker",
+      "variant": "v2-dynamic-hint",
+      "passed": true,
+      "passedStrict": true,
+      "inputTokens": 15935,
+      "outputTokens": 1124,
+      "toolCalls": 8,
+      "emptyToolResults": 2,
+      "llmCalls": 7,
+      "durationMs": 12976,
+      "maxStepsExceeded": false,
+      "guardTripped": true,
+      "suspected": [
+        "refund-worker"
+      ],
+      "sentryTraceIds": [
+        "3f99d133289f43318c693279de36e49e"
+      ],
+      "turns": [
+        {
+          "turnIndex": 0,
+          "prompt": "Customer says the refund for order ord_1063_986 never arrived. The request trace dd80bdfe1aa5ba5d00dad38f6e068ae8 returned 202 and looks clean. Diagnose the root cause.",
+          "passed": true,
+          "passedStrict": true,
+          "notes": [
+            "PASS"
+          ],
+          "response": {
+            "sessionId": "mx_mxxe2f8u-r3-heldout-orphan-refund-message-id-v2-dynamic-hint",
+            "mode": "v2",
+            "variant": "v2-dynamic-hint",
+            "agentName": "TraceDetective-v2-dynamic-hint",
+            "maxStepsExceeded": false,
+            "guardTripped": true,
+            "answer": "I now have the complete picture. Let me synthesize the diagnosis.\n\n## Diagnosis\n\nThe request trace `dd80bdfe1aa5ba5d00dad38f6e068ae8` looked clean (202, 0 errors) because it only captured the **producer** side. The actual refund processing happened in a **disconnected orphan trace** (`59490228543475f8abc6e34d28fda9ae`) in `refund-worker` — the consumer started a separate trace without extracting the traceparent, so the failure was invisible in the original request trace.\n\nThe orphan trace reveals the real failure: the `refund-worker` consumer called the payment provider's `POST /v1/refunds` and received **HTTP 400 `ChargeAlreadyRefunded`** — the charge had already been refunded. The consumer marked the whole operation as ERROR (\"Refund rejected by payment provider\").\n\nSo the refund was **not** silently lost — it was **rejected by the payment provider** because the charge was already refunded. The customer's refund never \"arrived\" because the payment provider refused to issue a duplicate refund.\n\n- **Suspected root cause service:** `refund-worker` (consumer) — interacting with the external payment provider\n- **Failure mechanism:** Broken async traceparent (producer `order-service` → consumer `refund-worker` started an orphan trace, hiding the failure from the request trace). The consumer's downstream call to the payment provider returned **HTTP 400 `ChargeAlreadyRefunded`**, so the refund was rejected as a duplicate.\n- **Recommended fix:** (1) Verify with the payment provider whether the charge was already refunded (possibly a prior/duplicate refund attempt) — if so, reconcile and notify the customer of the existing refund rather than retrying. (2) Fix the async traceparent propagation from `order-service`'s SQS producer to `refund-worker`'s consumer so consumer-side failures surface in the originating request trace instead of being silently orphaned.",
+            "suspectedService": "refund-worker",
+            "confidence": "medium",
+            "toolCalls": [
+              {
+                "id": "call_0fa1fbb33a0b47b69a1c86eb",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "dd80bdfe1aa5ba5d00dad38f6e068ae8"
+                },
+                "resultPreview": "{\"traceId\":\"dd80bdfe1aa5ba5d00dad38f6e068ae8\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":11,\"errorCount\":0,\"services\":[\"order-service\",\"api-gateway\"],\"businessKeys\":{\"order.id\":\"ord_1063_986\"},\"integrity\":…",
+                "resultBytes": 1649,
+                "resultCount": 3,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_12c0f8c3cd5445229b323b58",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "order.id",
+                  "attr_value": "ord_1063_986"
+                },
+                "resultPreview": "{\"attrKey\":\"order.id\",\"attrValue\":\"ord_1063_986\",\"matches\":[{\"traceId\":\"dd80bdfe1aa5ba5d00dad38f6e068ae8\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":11,\"errorCount\":0,\"matchedKey\":\"order.id\",\"matchedValue\"…",
+                "resultBytes": 337,
+                "resultCount": 1,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_2450a08bccb642118ed4cba6",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1063_986",
+                  "level": "ERROR"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_972ef719a4274d6285f17d93",
+                "name": "query_service_logs",
+                "args": {
+                  "order_id": "ord_1063_986"
+                },
+                "resultPreview": "{\"count\":0,\"logs\":[]}",
+                "resultBytes": 21,
+                "resultCount": 0,
+                "durationMs": 2,
+                "isError": false
+              },
+              {
+                "id": "call_8b0a370690444b63879a762a",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_783b0d6cb955. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_0513a3f4f27a49aaa8be83f7",
+                "name": "query_service_logs",
+                "args": {
+                  "_blocked": true
+                },
+                "resultPreview": "{\"guardrail\":\"empty_tool_loop_tripped\",\"message\":\"Circuit breaker tripped after 3 consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: messaging.message.id=msg_783b0d6cb955. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.\"}",
+                "resultBytes": 336,
+                "durationMs": 0,
+                "isError": true
+              },
+              {
+                "id": "call_6e8242d7c39f406f905f44e5",
+                "name": "find_related_traces",
+                "args": {
+                  "attr_key": "messaging.message.id",
+                  "attr_value": "msg_783b0d6cb955"
+                },
+                "resultPreview": "{\"attrKey\":\"messaging.message.id\",\"attrValue\":\"msg_783b0d6cb955\",\"matches\":[{\"traceId\":\"dd80bdfe1aa5ba5d00dad38f6e068ae8\",\"rootService\":\"api-gateway\",\"rootSpanName\":\"POST /api/v1/refunds\",\"spanCount\":3,\"totalDurationMs\":11,\"errorCount\":0,\"matchedKey\":\"messagin…",
+                "resultBytes": 680,
+                "resultCount": 2,
+                "durationMs": 3,
+                "isError": false
+              },
+              {
+                "id": "call_dbe66f8ef86a4e7bba034407",
+                "name": "get_trace_summary",
+                "args": {
+                  "trace_id": "59490228543475f8abc6e34d28fda9ae"
+                },
+                "resultPreview": "{\"traceId\":\"59490228543475f8abc6e34d28fda9ae\",\"rootService\":\"refund-worker\",\"rootSpanName\":\"process refund.requested\",\"spanCount\":2,\"totalDurationMs\":56,\"errorCount\":2,\"services\":[\"refund-worker\"],\"businessKeys\":{\"refund.id\":\"rf_a8f8cc59\"},\"integrity\":{\"isComp…",
+                "resultBytes": 1197,
+                "resultCount": 2,
+                "durationMs": 2,
+                "isError": false
+              }
+            ],
+            "usage": {
+              "inputTokens": 15935,
+              "outputTokens": 1124,
+              "totalTokens": 17059,
+              "estimatedCostUsd": 0.005417
+            },
+            "durationMs": 12976,
+            "llmCalls": 7,
+            "sentryTraceId": "3f99d133289f43318c693279de36e49e",
+            "activeTraceId": "dd80bdfe1aa5ba5d00dad38f6e068ae8",
+            "turnNumber": 1,
+            "promptBytesTotal": 42836
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -41,10 +41,17 @@ End concisely with:
 - Failure mechanism: <concise error code / dropped span / broken traceparent / healthy>
 - Recommended fix: <1–2 actionable lines>`;
 
+const IGNORED_CORRELATION_KEYS = new Set(['service.instance.id', 'thread.id']);
+
 export class ToolLoopGuard {
   private readonly seenSignatures = new Set<string>();
+  private readonly seenTraceIds = new Set<string>();
+  private readonly observedKeys = new Map<string, { key: string; value: string }>();
+  private readonly exhaustedKeys = new Set<string>();
   private emptyStreak = 0;
   public tripped = false;
+
+  constructor(private readonly options: { dynamicHint?: boolean } = {}) {}
 
   checkBeforeCall(toolName: string, rawArgs: string): { blocked: boolean; reason?: string } {
     const normalized = this.signature(toolName, rawArgs);
@@ -56,6 +63,32 @@ export class ToolLoopGuard {
       };
     }
     if (this.emptyStreak >= 3) {
+      if (this.options.dynamicHint) {
+        if (toolName === 'find_related_traces') {
+          const parsedArgs = this.parseArgs(rawArgs);
+          const attrKey = typeof parsedArgs.attr_key === 'string' && parsedArgs.attr_key ? parsedArgs.attr_key : 'order.id';
+          const attrValue = typeof parsedArgs.attr_value === 'string' ? parsedArgs.attr_value : '';
+          const candidate = attrValue ? `${attrKey}=${attrValue}` : '';
+          if (candidate && this.observedKeys.has(candidate) && !this.exhaustedKeys.has(candidate)) {
+            this.seenSignatures.add(normalized);
+            return { blocked: false };
+          }
+        }
+        const untried = Array.from(this.observedKeys.entries())
+          .filter(([id]) => !this.exhaustedKeys.has(id))
+          .map(([, entry]) => entry);
+        this.tripped = true;
+        if (untried.length > 0) {
+          return {
+            blocked: true,
+            reason: `Circuit breaker tripped after ${this.emptyStreak} consecutive empty tool results. Stop repeating empty queries. Untried correlation keys on this trace: ${untried.map((k) => `${k.key}=${k.value}`).join(', ')}. Try find_related_traces with one of these untried keys, or synthesize your final answer from existing evidence.`,
+          };
+        }
+        return {
+          blocked: true,
+          reason: `Circuit breaker tripped after ${this.emptyStreak} consecutive empty tool results. No untried correlation keys remain on this trace — stop calling tools and synthesize your final answer from existing evidence.`,
+        };
+      }
       this.tripped = true;
       return {
         blocked: true,
@@ -66,12 +99,132 @@ export class ToolLoopGuard {
     return { blocked: false };
   }
 
-  recordResult(content: string): void {
+  recordResult(content: string, toolName?: string, rawArgs?: string): void {
+    if (!this.options.dynamicHint) {
+      if (countToolResult(content) === 0) {
+        this.emptyStreak += 1;
+        return;
+      }
+      this.emptyStreak = 0;
+      return;
+    }
+
+    const parsed = this.parseJson(content);
+    this.observeTraceMetadata(parsed);
+
+    if (toolName === 'find_related_traces') {
+      const args = this.parseArgs(rawArgs ?? '');
+      const attrKey = typeof args.attr_key === 'string' && args.attr_key ? args.attr_key : 'order.id';
+      const attrValue = typeof args.attr_value === 'string' ? args.attr_value : '';
+      if (attrValue) this.exhaustedKeys.add(`${attrKey}=${attrValue}`);
+
+      const matches =
+        parsed && !Array.isArray(parsed) && Array.isArray(parsed.matches)
+          ? (parsed.matches as Array<Record<string, unknown>>)
+          : [];
+      let foundNewTrace = false;
+      for (const m of matches) {
+        if (typeof m?.traceId === 'string' && m.traceId) {
+          if (!this.seenTraceIds.has(m.traceId)) {
+            foundNewTrace = true;
+          }
+          this.seenTraceIds.add(m.traceId);
+        }
+      }
+      if (foundNewTrace) {
+        this.emptyStreak = 0;
+      } else {
+        this.emptyStreak += 1;
+      }
+      return;
+    }
+
+    if (toolName === 'query_service_logs') {
+      if (countToolResult(content) === 0) {
+        const args = this.parseArgs(rawArgs ?? '');
+        if (typeof args.order_id === 'string' && args.order_id) {
+          this.exhaustedKeys.add(`order.id=${args.order_id}`);
+        }
+        this.emptyStreak += 1;
+        return;
+      }
+      this.emptyStreak = 0;
+      return;
+    }
+
     if (countToolResult(content) === 0) {
       this.emptyStreak += 1;
       return;
     }
     this.emptyStreak = 0;
+  }
+
+  private observeTraceMetadata(parsed: Record<string, unknown> | unknown[] | null): void {
+    if (!parsed) return;
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (item && typeof item === 'object') {
+          this.observeSpanObject(item as Record<string, unknown>);
+        }
+      }
+      return;
+    }
+    if (typeof parsed.traceId === 'string' && parsed.traceId) {
+      this.seenTraceIds.add(parsed.traceId);
+    }
+    this.collectIdAttributes(parsed.businessKeys);
+    this.collectIdAttributes(parsed.attributes);
+    if (Array.isArray(parsed.spans)) {
+      for (const span of parsed.spans) {
+        if (span && typeof span === 'object') {
+          this.observeSpanObject(span as Record<string, unknown>);
+        }
+      }
+    }
+  }
+
+  private observeSpanObject(span: Record<string, unknown>): void {
+    if (typeof span.traceId === 'string' && span.traceId) {
+      this.seenTraceIds.add(span.traceId);
+    }
+    this.collectIdAttributes(span.keyAttributes);
+    this.collectIdAttributes(span.attributes);
+  }
+
+  private collectIdAttributes(bag: unknown): void {
+    if (!bag || typeof bag !== 'object' || Array.isArray(bag)) return;
+    for (const [k, v] of Object.entries(bag as Record<string, unknown>)) {
+      if (
+        k.endsWith('.id') &&
+        !IGNORED_CORRELATION_KEYS.has(k) &&
+        typeof v === 'string' &&
+        v.trim().length > 0
+      ) {
+        const entryId = `${k}=${v}`;
+        if (!this.observedKeys.has(entryId)) {
+          this.observedKeys.set(entryId, { key: k, value: v });
+        }
+      }
+    }
+  }
+
+  private parseJson(raw: string): Record<string, unknown> | unknown[] | null {
+    try {
+      const val: unknown = JSON.parse(raw);
+      if (val && typeof val === 'object') return val as Record<string, unknown> | unknown[];
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private parseArgs(rawArgs: string): Record<string, unknown> {
+    try {
+      const val: unknown = rawArgs ? JSON.parse(rawArgs) : {};
+      return val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
   }
 
   private signature(toolName: string, rawArgs: string): string {
@@ -391,7 +544,9 @@ export async function runDiagnosis(
       },
       async (agentSpan) => {
         const sentryTraceId = agentSpan.spanContext().traceId;
-        const loopGuard = features.loopGuard ? new ToolLoopGuard() : null;
+        const loopGuard = features.loopGuard
+          ? new ToolLoopGuard({ dynamicHint: features.dynamicGuardHint })
+          : null;
 
         for (let step = 0; step < MAX_AGENT_STEPS; step++) {
           const requestMessages: ChatMessage[] = [
@@ -473,7 +628,7 @@ export async function runDiagnosis(
               agentName,
               sandboxBaseUrl: options?.sandboxBaseUrl,
             });
-            loopGuard?.recordResult(content);
+            loopGuard?.recordResult(content, tc.function.name, tc.function.arguments);
             toolCalls.push(record);
             state.messages.push({
               role: 'tool',
