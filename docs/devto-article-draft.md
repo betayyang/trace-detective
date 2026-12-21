@@ -2,7 +2,7 @@
 title: Every Tool Returned 200 OK. My OpenTelemetry Agent Still Guessed 25 Times and Gave Up.
 published: true
 tags: devchallenge, sentrychallenge, opentelemetry, ai
-cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/dc77qf82ixjvibaa2aqd.png
+cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/w588ry0ebg9j88pdjy4b.png
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
