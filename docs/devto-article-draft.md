@@ -59,12 +59,12 @@ Two isolated Node.js processes keep their OpenTelemetry `TracerProvider` instanc
 | | Scenario | Independent? |
 | :--- | :--- | :--- |
 | H1 | A healthy request whose `recommendation-service` span was sampled away. The right answer is "nothing failed". | yes |
-| H2 | `ledger-worker` consumes in a new trace with a span link back. The accounting API rejects the entry with `422`. | no † |
+| H2 | `ledger-worker` consumes in a new trace with a span link back. The accounting API rejects the entry with `422`. | no [1] |
 | H3 | `order-service` spends 430 ms rendering a PDF in-process and fails its own budget. The gap is not a missing span. | yes |
-| H4 | `refund-worker` consumes in a fresh trace with no link and no `order.id`. Only `messaging.message.id` ties the two traces. | no † |
+| H4 | `refund-worker` consumes in a fresh trace with no link and no `order.id`. Only `messaging.message.id` ties the two traces. | no [1] |
 | H5 | `payment-service`'s server span was dropped. Its client call survived with a `504` and a dangling parent. | yes |
 
-† H2 and H4 exercise detector features that were designed with them in mind before the freeze, so they are not independent probes. After the freeze, only the answer parser used for scoring and the eval harness changed. The agent and detector code did not.
+[1] H2 and H4 exercise detector features that were designed with them in mind before the freeze, so they are not independent probes. After the freeze, only the answer parser used for scoring and the eval harness changed. The agent and detector code did not.
 
 **7 variants:** `v1` (before), `v2` (after), and five knock-outs that each remove one v2 change: `v2-no-integrity`, `v2-no-correlation`, `v2-no-protocol`, `v2-no-compaction`, `v2-no-guard`.
 
@@ -162,9 +162,9 @@ Main run: shared store (all 17 scenarios' traces sit in one sandbox store), 3 re
 | Avg tool calls per run, core | 7.6 | 2.1 |
 | p50 / p95 latency, core | 8.8 s / 15.3 s | 5.3 s / 8.1 s |
 | Step-cap hits (51 runs) | 5 | 0 |
-| Cost per run at list price (51 runs) †† | $0.0045 | $0.0016 (−63%) |
+| Cost per run at list price (51 runs) [2] | $0.0045 | $0.0016 (−63%) |
 
-†† Token counts come from Sentry's `gen_ai.chat` spans and match my local logs exactly. They are priced at Alibaba Model Studio's published Singapore rate for `deepseek-v4-flash-0731` in peak hours, when this run took place: $0.44 per 1M input tokens, $1.32 per 1M output tokens, and cache hits at 10% of the input price. This is list price, not my bill. Over the same 51 runs, cost falls less than input tokens (−63% vs −69%): about 70% of input tokens were cheap cache hits, so output, priced at three times input and down only 43%, is a large share of the bill.
+[2] Token counts come from Sentry's `gen_ai.chat` spans and match my local logs exactly. They are priced at Alibaba Model Studio's published Singapore rate for `deepseek-v4-flash-0731` in peak hours, when this run took place: $0.44 per 1M input tokens, $1.32 per 1M output tokens, and cache hits at 10% of the input price. This is list price, not my bill. Over the same 51 runs, cost falls less than input tokens (−63% vs −69%): about 70% of input tokens were cheap cache hits, so output, priced at three times input and down only 43%, is a large share of the bill.
 
 **Strict vs lenient.**
 - *Lenient* was the scoring in the first post: the answer only has to name the right service somewhere.
@@ -189,19 +189,19 @@ Shared store, strict scoring, 3 repeats per cell:
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | v2 | 33 | 12 | 9 | 9 | 5,150 | 2.1 | 8.1 s |
 | −integrity | 29 | 11 | **5** | 9 | 4,785 | 1.8 | 8.6 s |
-| −correlation ‡ | 29 | 14 ‡ | 8 | **6** | 5,554 | 2.7 | 12.3 s |
-| −protocol | 30 § | 13 | **5** § | 9 | **8,837** | **5.8** | **15.1 s** |
+| −correlation [3] | 29 | 14 [3] | 8 | **6** | 5,554 | 2.7 | 12.3 s |
+| −protocol | 30 [4] | 13 | **5** [4] | 9 | **8,837** | **5.8** | **15.1 s** |
 | −compaction | 32 | 12 | 9 | 9 | 5,713 | 2.2 | 7.8 s |
 | −guard | 33 | 11 | 9 | 9 | 5,431 | 2.2 | 7.7 s |
 
-- **Integrity audit and protocol do the diagnostic work on dropped spans.** Remove the audit and class A falls from 9/9 to 5/9; remove the protocol and it falls to 6/9, once the scoring miss (§) is counted. Every genuine miss blames the parent `order-service` again.
+- **Integrity audit and protocol do the diagnostic work on dropped spans.** Remove the audit and class A falls from 9/9 to 5/9; remove the protocol and it falls to 6/9, once the scoring miss [4] is counted. Every genuine miss blames the parent `order-service` again.
 - **Protocol is the main cost lever.** Without it, tokens rise 72%, tool calls almost triple, and p95 nearly doubles.
-- **Correlation carries broken-async**: 9/9 → 6/9 in the shared run and 3/9 in the isolated run. That drop happens even though a leak (‡) helps this variant.
+- **Correlation carries broken-async**: 9/9 → 6/9 in the shared run and 3/9 in the isolated run. That drop happens even though a leak helps this variant [3].
 - **Compaction and guard don't measurably move accuracy.** Compaction cuts multi-turn tokens by about 17% (8,890 → 7,401). Removing the guard changes three things on held-out: v2 keeps digging into H1's healthy, sampled trace and blames a healthy service (`recommendation-service`, then `catalog-service`) in 2 of 3 runs; it gets one H4 run right (1/3 vs 0/3); and it spends 20% more tokens (6,777 → 8,116). With n = 3 these are hints, not findings.
 
-‡ **Known leak.** With correlation removed, `query_service_logs` silently ignores the `order_id` and `level` filters that the v2 prompt still asks for, and returns unfiltered logs. That gives the model extra evidence, so this row overstates the variant. Treat its 14/15 held-out score as an artifact.
+[3] **Known leak.** With correlation removed, `query_service_logs` silently ignores the `order_id` and `level` filters that the v2 prompt still asks for, and returns unfiltered logs. That gives the model extra evidence, so this row overstates the variant. Treat its 14/15 held-out score as an artifact.
 
-§ **One scoring false negative.** On `missing-span-payment-timeout`, one −protocol run named `payment-service` correctly but wrote "timed out", and the rubric matches the keyword `timeout` literally. Counted as a pass, −protocol is 31/36 on core and 6/9 on class A. I left the scorer and the recorded numbers unchanged.
+[4] **One scoring false negative.** On `missing-span-payment-timeout`, one −protocol run named `payment-service` correctly but wrote "timed out", and the rubric matches the keyword `timeout` literally. Counted as a pass, −protocol is 31/36 on core and 6/9 on class A. I left the scorer and the recorded numbers unchanged.
 
 ### 5. Held-out, split by independence
 
