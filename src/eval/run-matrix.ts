@@ -10,6 +10,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import * as Sentry from '@sentry/node';
 import { SENTRY_ENABLED } from '../agent/instrument.js';
@@ -25,15 +26,18 @@ import type {
 } from '../shared/types.js';
 import { scoreTurn } from './run-eval.js';
 
-interface TurnRow {
+export interface TurnRow {
   turnIndex: number;
   prompt: string;
+  /** lenient = the original scoring (an accepted service named anywhere in the answer counts) */
   passed: boolean;
+  /** strict = the parsed "Suspected root cause service" must equal an accepted service */
+  passedStrict: boolean;
   notes: string[];
   response: DiagnoseResponse;
 }
 
-interface RunRow {
+export interface RunRow {
   repeat: number;
   scenarioId: string;
   suite: 'core' | 'heldout';
@@ -42,6 +46,7 @@ interface RunRow {
   expectedService: string;
   variant: AgentVariant;
   passed: boolean;
+  passedStrict: boolean;
   inputTokens: number;
   outputTokens: number;
   toolCalls: number;
@@ -94,6 +99,7 @@ async function runVariant(
     expectedService: gt.expectedService,
     variant,
     passed: false,
+    passedStrict: false,
     inputTokens: 0,
     outputTokens: 0,
     toolCalls: 0,
@@ -120,7 +126,15 @@ async function runVariant(
         userId: `eval-${variant}`,
       });
       const scored = scoreTurn(i, response, gt);
-      row.turns.push({ turnIndex: i, prompt: prompts[i], passed: scored.passed, notes: scored.notes, response });
+      const strict = gt.strictService ? scored : scoreTurn(i, response, { ...gt, strictService: true });
+      row.turns.push({
+        turnIndex: i,
+        prompt: prompts[i],
+        passed: scored.passed,
+        passedStrict: strict.passed,
+        notes: strict.passed === scored.passed ? scored.notes : [...scored.notes, ...strict.notes.map((n) => `[strict] ${n}`)],
+        response,
+      });
       row.inputTokens += response.usage.inputTokens;
       row.outputTokens += response.usage.outputTokens;
       row.toolCalls += response.toolCalls.length;
@@ -133,13 +147,14 @@ async function runVariant(
       if (response.sentryTraceId) row.sentryTraceIds.push(response.sentryTraceId);
     }
     row.passed = row.turns.length > 0 && row.turns.every((t) => t.passed);
+    row.passedStrict = row.turns.length > 0 && row.turns.every((t) => t.passedStrict);
   } catch (err) {
     row.error = err instanceof Error ? err.message : String(err);
   }
   return row;
 }
 
-function buildSummary(rows: RunRow[], meta: Record<string, string | number>, variants: AgentVariant[]): string {
+export function buildSummary(rows: RunRow[], meta: Record<string, string | number>, variants: AgentVariant[]): string {
   const lines: string[] = ['# TraceDetective — ablation + held-out matrix', ''];
   for (const [k, v] of Object.entries(meta)) lines.push(`- **${k}**: ${v}`);
   lines.push(
@@ -157,39 +172,49 @@ function buildSummary(rows: RunRow[], meta: Record<string, string | number>, var
     const repeats = Array.from(new Set(suiteRows.map((r) => r.repeat))).sort((a, b) => a - b);
     lines.push(`## Suite: ${suite} (${scenarioIds.length} scenarios × ${repeats.length} repeats)`, '');
     lines.push(
-      '| Variant | Accuracy (all runs) | Per repeat | Avg input tok | Avg tool calls | Empty results / run | p50 ms | p95 ms | Step-cap hits | Guard trips | Errors |',
-      '| :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+      '| Variant | Accuracy, lenient | Accuracy, strict | Per repeat (lenient / strict) | Avg input tok | Avg tool calls | Empty results / run | p50 ms | p95 ms | Step-cap hits | Guard trips | Errors |',
+      '| :--- | ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
     );
     for (const v of variants) {
       const vr = suiteRows.filter((r) => r.variant === v);
       if (vr.length === 0) continue;
       const passed = vr.filter((r) => r.passed).length;
+      const passedStrict = vr.filter((r) => r.passedStrict).length;
+      const pct = (k: number) => `${k}/${vr.length} (${((k / vr.length) * 100).toFixed(1)}%)`;
       const perRepeat = repeats
         .map((rep) => {
           const rr = vr.filter((r) => r.repeat === rep);
-          return `${rr.filter((r) => r.passed).length}/${rr.length}`;
+          return `${rr.filter((r) => r.passed).length} / ${rr.filter((r) => r.passedStrict).length} of ${rr.length}`;
         })
         .join(', ');
       lines.push(
-        `| ${v} | ${passed}/${vr.length} (${((passed / vr.length) * 100).toFixed(1)}%) | ${perRepeat} | ${mean(vr.map((r) => r.inputTokens))} | ${(vr.reduce((a, r) => a + r.toolCalls, 0) / vr.length).toFixed(1)} | ${(vr.reduce((a, r) => a + r.emptyToolResults, 0) / vr.length).toFixed(1)} | ${quantile(vr.map((r) => r.durationMs), 0.5)} | ${quantile(vr.map((r) => r.durationMs), 0.95)} | ${vr.filter((r) => r.maxStepsExceeded).length} | ${vr.filter((r) => r.guardTripped).length} | ${vr.filter((r) => r.error).length} |`,
+        `| ${v} | ${pct(passed)} | ${pct(passedStrict)} | ${perRepeat} | ${mean(vr.map((r) => r.inputTokens))} | ${(vr.reduce((a, r) => a + r.toolCalls, 0) / vr.length).toFixed(1)} | ${(vr.reduce((a, r) => a + r.emptyToolResults, 0) / vr.length).toFixed(1)} | ${quantile(vr.map((r) => r.durationMs), 0.5)} | ${quantile(vr.map((r) => r.durationMs), 0.95)} | ${vr.filter((r) => r.maxStepsExceeded).length} | ${vr.filter((r) => r.guardTripped).length} | ${vr.filter((r) => r.error).length} |`,
       );
     }
-    lines.push('', `### Per scenario (passes out of ${repeats.length})`, '');
+    lines.push('', `### Per scenario (strict passes out of ${repeats.length}; "lenient N" shown only where it differs)`, '');
     lines.push(`| Scenario | Class | Expected | ${variants.join(' | ')} |`, `| :--- | :--- | :--- | ${variants.map(() => ':---:').join(' | ')} |`);
     for (const id of scenarioIds) {
       const sr = suiteRows.filter((r) => r.scenarioId === id);
       const cells = variants.map((v) => {
         const vr = sr.filter((r) => r.variant === v);
         if (vr.length === 0) return '–';
-        const wrong = Array.from(new Set(vr.filter((r) => !r.passed).map((r) => r.suspected.join('→'))));
-        return `${vr.filter((r) => r.passed).length}/${vr.length}${wrong.length ? ` (${wrong.join('; ')})` : ''}`;
+        const l = vr.filter((r) => r.passed).length;
+        const st = vr.filter((r) => r.passedStrict).length;
+        const wrong = Array.from(new Set(vr.filter((r) => !r.passedStrict).map((r) => r.suspected.join('→'))));
+        return `${st}/${vr.length}${l !== st ? `, lenient ${l}` : ''}${wrong.length ? ` (${wrong.join('; ')})` : ''}`;
       });
       lines.push(`| ${id}${sr[0].coDesigned ? ' †' : ''} | ${sr[0].failureClass} | \`${sr[0].expectedService}\` | ${cells.join(' | ')} |`);
     }
     if (suiteRows.some((r) => r.coDesigned)) {
       lines.push('', '† Co-designed with the detector before the freeze — not an independent held-out probe.');
     }
-    lines.push('', 'Every held-out FAIL must be read by hand before it is reported: the parser can misread free-form answers.', '');
+    lines.push(
+      '',
+      'Lenient = the original scoring: an accepted service named anywhere in the answer counts. Strict = the parsed',
+      '"Suspected root cause service" must equal an accepted service. Held-out scenarios are always scored strictly.',
+      'Every strict FAIL must be read by hand before it is reported: the parser can misread free-form answers.',
+      '',
+    );
   }
   return lines.join('\n');
 }
@@ -256,7 +281,7 @@ async function main(): Promise<void> {
       for (const v of variantList) {
         const row = await runVariant(v, rep, sessionPrefix, trigger, gt);
         rows.push(row);
-        cells.push(`${v}=${row.error ? 'ERR' : row.passed ? 'PASS' : 'FAIL'}`);
+        cells.push(`${v}=${row.error ? 'ERR' : row.passedStrict ? 'PASS' : row.passed ? 'PASS(lenient-only)' : 'FAIL'}`);
       }
       console.log(`• [${sc.suite}] ${sc.id}: ${cells.join(' ')}`);
     }
@@ -282,7 +307,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error('❌ matrix failed:', err);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error('❌ matrix failed:', err);
+    process.exit(1);
+  });
+}
