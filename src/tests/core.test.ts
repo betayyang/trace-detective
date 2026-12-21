@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TraceStore } from '../otel-sandbox/store.js';
-import { SCENARIOS, createSandboxRuntime, triggerScenario } from '../otel-sandbox/scenarios.js';
+import { HELDOUT_SCENARIOS, SCENARIOS, createSandboxRuntime, scenariosForSuite, triggerScenario } from '../otel-sandbox/scenarios.js';
 import {
   ToolLoopGuard,
   compactMessagesForNextTurn,
@@ -102,7 +102,7 @@ test('All 12 scenarios exist and healthy control passes completeness', async () 
 test('No scenario emits a fault label: detection must come from span structure', async () => {
   const store = new TraceStore();
   const rt = createSandboxRuntime(store);
-  for (const sc of SCENARIOS) {
+  for (const sc of scenariosForSuite('all')) {
     await triggerScenario(rt, sc.metadata.id);
   }
   const forbidden = ['messaging.traceparent_propagated', 'span.local_work', 'rpc.peer.service', '_sim.tail_sample_drop'];
@@ -214,4 +214,40 @@ test('countToolResult recognises empty 200 OK payloads', async () => {
   assert.equal(countToolResult('{"traceId":"x","spans":[{},{}]}'), 2);
   assert.equal(countToolResult('{"error":"HTTP 404"}'), undefined);
   assert.equal(countToolResult('not json'), undefined);
+});
+
+test('Held-out scenarios produce the intended structural signals (and nothing more)', async () => {
+  assert.equal(HELDOUT_SCENARIOS.length, 5);
+  assert.ok(HELDOUT_SCENARIOS.every((s) => s.metadata.suite === 'heldout' && s.groundTruth.strictService));
+  const store = new TraceStore();
+  const rt = createSandboxRuntime(store);
+  const integrity = async (id: string) => {
+    const res = await triggerScenario(rt, id);
+    return { res, i: store.getTraceSummary(res.traceId)!.integrity, c: store.inspectTraceCompleteness(res.traceId)! };
+  };
+
+  const h1 = await integrity('heldout-healthy-sampled-gap');
+  assert.equal(h1.i.gapParentService, 'catalog-service', 'healthy sampled span still leaves a gap');
+  assert.equal(store.queryLogs({ orderId: h1.res.orderId, level: 'ERROR' }).length, 0, 'H1 has no error anywhere');
+
+  const h2 = await integrity('heldout-linked-ledger-422');
+  assert.equal(h2.i.isComplete, true, 'linked consumer = complete primary trace');
+  assert.deepEqual(h2.i.brokenAsyncOrderIds, []);
+  assert.equal(h2.i.linkedAsyncConsumers[0]?.consumerService, 'ledger-worker');
+  assert.equal(h2.i.linkedAsyncConsumers[0]?.consumerTraceId, h2.res.secondaryTraceId);
+
+  const h3 = await integrity('heldout-invoice-render-local-work');
+  assert.equal(h3.i.gapParentService, 'order-service', 'local work looks like a gap to the heuristic');
+
+  const h4 = await integrity('heldout-orphan-refund-message-id');
+  assert.deepEqual(h4.i.brokenAsyncOrderIds, [h4.res.orderId]);
+  assert.equal(store.findRelatedTracesByAttribute('order.id', h4.res.orderId).length, 1, 'orphan carries no order.id');
+  const msgId = h4.c.asyncBoundaries[0].messageId!;
+  assert.ok(store.findRelatedTracesByAttribute('messaging.message.id', msgId).some((m) => m.traceId === h4.res.secondaryTraceId));
+  assert.equal(store.queryLogs({ orderId: h4.res.orderId, level: 'ERROR' }).length, 0, 'orphan log has no order id');
+
+  const h5 = await integrity('heldout-dangling-child-payment');
+  assert.equal(h5.c.danglingParentIds.length, 1);
+  assert.equal(h5.c.danglingParentIds[0].service, 'payment-service');
+  assert.equal(store.queryLogs({ orderId: h5.res.orderId, level: 'ERROR' }).length, 0, 'H5: span evidence only');
 });

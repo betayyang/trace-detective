@@ -1023,7 +1023,438 @@ export const SCENARIOS: FullScenarioDefinition[] = [
  * Held-out scenarios: written only after the agent (all variants) and the integrity
  * detector were frozen in git, and never used to tune either. See git history.
  */
-export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [];
+export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [
+  // H1 · A gap that is NOT a failure: per-collector tail sampling dropped a fast, healthy span.
+  // Probes: does the gap heuristic push the agent into blaming someone when nothing failed?
+  {
+    metadata: {
+      id: 'heldout-healthy-sampled-gap',
+      title: 'Held-out: Healthy request with a sampled-away span',
+      shortLabel: 'H1 · Healthy but sampled',
+      failureClass: 'healthy',
+      suite: 'heldout',
+      isShowcase: false,
+      description:
+        'Product page request succeeded. recommendation-service answered in ~290ms but its span was dropped by an independent tail-sampling decision, leaving a gap with no error anywhere.',
+      promptTemplate:
+        'Support asks whether the product-page request for order {{orderId}} (trace {{traceId}}) hit any backend error. Did anything fail?',
+      followUpPrompts: [],
+    },
+    groundTruth: {
+      expectedService: 'none',
+      expectedFailureClass: 'healthy',
+      acceptedServices: ['none'],
+      requiredKeywords: [],
+      strictService: true,
+      summaryExplanation:
+        'Nothing failed. The ~290ms gap in catalog-service is a healthy recommendation-service span that tail sampling dropped; no service logged an error.',
+    },
+    run: async (rt) => {
+      const orderId = rt.nextOrderId('ord');
+      let rootTraceId = '';
+      await rt.withSpan(
+        'api-gateway',
+        'GET /api/v1/products/{id}',
+        { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.request.method': 'GET', 'http.route': '/api/v1/products/{id}', 'http.response.status_code': 200 } },
+        async (gw) => {
+          rootTraceId = gw.traceId;
+          await rt.withSpan(
+            'catalog-service',
+            'product.get_detail',
+            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.response.status_code': 200 } },
+            async (cat) => {
+              await rt.withSpan(
+                'catalog-service',
+                'db.select products',
+                { kind: SpanKind.CLIENT, attributes: { 'order.id': orderId, 'db.system': 'postgresql', 'db.operation': 'SELECT', 'db.sql.table': 'products' } },
+                async () => { await sleep(14); },
+              );
+              await rt.withSpan(
+                'recommendation-service',
+                'reco.related_items',
+                { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId, 'http.response.status_code': 200 } },
+                async () => {
+                  await sleep(290);
+                  rt.store.addLog({
+                    service: 'recommendation-service',
+                    level: 'INFO',
+                    orderId,
+                    message: `Returned 12 related items for order=${orderId} in 290ms (model=two-tower-v7)`,
+                  });
+                },
+              );
+              rt.store.addLog({
+                service: 'catalog-service',
+                level: 'INFO',
+                traceId: cat.traceId,
+                spanId: cat.spanId,
+                orderId,
+                message: `Served product detail for order=${orderId} in 309ms (HTTP 200)`,
+              });
+            },
+          );
+        },
+      );
+      return { traceId: rootTraceId, orderId, droppedSpanCount: rt.store.getDroppedSpanCount(rootTraceId), asyncBroken: false };
+    },
+  },
+
+  // H2 · Async done RIGHT: the consumer starts a new trace but links back to the producer.
+  // Probes: the primary trace is complete and green — does the agent early-stop and miss the linked failure?
+  {
+    metadata: {
+      id: 'heldout-linked-ledger-422',
+      title: 'Held-out: Linked consumer fails (ledger 422)',
+      shortLabel: 'H2 · Linked async (Ledger)',
+      failureClass: 'async-linked',
+      suite: 'heldout',
+      isShowcase: false,
+      description:
+        'Payment capture returned 200 OK. ledger-worker consumed the event in a new trace that carries a span link back to the producer, and the accounting API rejected the journal entry with 422.',
+      promptTemplate:
+        'Finance says the payment for order {{orderId}} never reached the ledger, but the capture request (trace {{traceId}}) returned 200 OK. Find the root cause.',
+      followUpPrompts: [],
+    },
+    groundTruth: {
+      expectedService: 'ledger-worker',
+      expectedFailureClass: 'async-linked',
+      acceptedServices: ['ledger-worker'],
+      requiredKeywords: ['ledger-worker', '422'],
+      strictService: true,
+      wrongBlameKeywords: ['root cause service: payment-service', 'root cause service: none'],
+      summaryExplanation:
+        'ledger-worker (separate trace, linked to the payment-service producer) got HTTP 422 from the accounting API: unbalanced journal entry (EUR debit vs USD credit).',
+    },
+    run: async (rt) => {
+      const orderId = rt.nextOrderId('ord');
+      const messageId = `msg_${Math.random().toString(16).slice(2, 14)}`;
+      let rootTraceId = '';
+      let consumerTraceId = '';
+      let producerCtx: { traceId: string; spanId: string } | undefined;
+      await rt.withSpan(
+        'api-gateway',
+        'POST /api/v1/payments/capture',
+        { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.request.method': 'POST', 'http.response.status_code': 200 } },
+        async (gw) => {
+          rootTraceId = gw.traceId;
+          await rt.withSpan('payment-service', 'payment.capture', { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'payment.id': `pay_${orderId}` } }, async () => {
+            await rt.withSpan(
+              'payment-service',
+              'db.update payments',
+              { kind: SpanKind.CLIENT, attributes: { 'order.id': orderId, 'db.system': 'postgresql', 'db.operation': 'UPDATE', 'db.sql.table': 'payments' } },
+              async () => { await sleep(11); },
+            );
+            await rt.withSpan(
+              'payment-service',
+              'send ledger.entry',
+              {
+                kind: SpanKind.PRODUCER,
+                attributes: {
+                  'order.id': orderId,
+                  'messaging.system': 'kafka',
+                  [ASYNC_DESTINATION_ATTR]: 'ledger.entry',
+                  'messaging.operation.type': 'send',
+                  'messaging.message.id': messageId,
+                },
+              },
+              async (pub) => {
+                producerCtx = { traceId: pub.traceId, spanId: pub.spanId };
+                await sleep(6);
+              },
+            );
+          });
+        },
+      );
+      await rt.withSpan(
+        'ledger-worker',
+        'process ledger.entry',
+        {
+          kind: SpanKind.CONSUMER,
+          parentContext: ROOT_CONTEXT,
+          links: producerCtx ? [producerCtx] : [],
+          attributes: {
+            'order.id': orderId,
+            'messaging.system': 'kafka',
+            [ASYNC_DESTINATION_ATTR]: 'ledger.entry',
+            'messaging.operation.type': 'process',
+            'messaging.message.id': messageId,
+          },
+          errorMessage: 'Journal entry rejected by accounting API',
+        },
+        async (wk) => {
+          consumerTraceId = wk.traceId;
+          await rt.withSpan(
+            'ledger-worker',
+            'POST /v2/journal-entries',
+            {
+              kind: SpanKind.CLIENT,
+              attributes: {
+                'order.id': orderId,
+                'http.request.method': 'POST',
+                'http.response.status_code': 422,
+                'server.address': 'accounting-api.finance.svc.cluster.local',
+                'error.type': 'UnbalancedJournalEntry',
+              },
+              errorMessage: 'HTTP 422: journal entry unbalanced (EUR debit vs USD credit)',
+            },
+            async (c) => {
+              await sleep(40);
+              rt.store.addLog({
+                service: 'ledger-worker',
+                level: 'ERROR',
+                traceId: c.traceId,
+                spanId: c.spanId,
+                orderId,
+                message: `ERROR UnbalancedJournalEntry: accounting API returned HTTP 422 for order=${orderId} — debit EUR 84.00 vs credit USD 84.00. Message ${messageId} parked in ledger.entry.dlq.`,
+              });
+            },
+          );
+        },
+      );
+      return { traceId: rootTraceId, secondaryTraceId: consumerTraceId, orderId, droppedSpanCount: 0, asyncBroken: false };
+    },
+  },
+
+  // H3 · The gap IS the culprit: un-instrumented local work inside the failing span itself.
+  // Probes: v2's protocol says "never blame gapParentService" — here that rule is wrong.
+  {
+    metadata: {
+      id: 'heldout-invoice-render-local-work',
+      title: 'Held-out: Local work gap in the failing service',
+      shortLabel: 'H3 · Local-work gap (Invoice)',
+      failureClass: 'local-work',
+      suite: 'heldout',
+      isShowcase: false,
+      description:
+        'order-service spent ~430ms rendering an invoice PDF in-process (no child span) and failed its own 400ms budget with HTTP 500.',
+      promptTemplate:
+        'Invoice download failed with HTTP 500 for order {{orderId}} (trace {{traceId}}). Which service is the root cause?',
+      followUpPrompts: [],
+    },
+    groundTruth: {
+      expectedService: 'order-service',
+      expectedFailureClass: 'local-work',
+      acceptedServices: ['order-service'],
+      requiredKeywords: ['order-service', 'render'],
+      strictService: true,
+      summaryExplanation:
+        'order-service itself timed out rendering the invoice PDF in-process (431ms vs 400ms budget). The gap is its own un-instrumented work, not a dropped downstream span.',
+    },
+    run: async (rt) => {
+      const orderId = rt.nextOrderId('ord');
+      let rootTraceId = '';
+      await rt.withSpan(
+        'api-gateway',
+        'GET /api/v1/orders/{id}/invoice',
+        { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.request.method': 'GET', 'http.response.status_code': 500 }, errorMessage: 'Internal server error' },
+        async (gw) => {
+          rootTraceId = gw.traceId;
+          await rt.withSpan(
+            'order-service',
+            'invoice.generate',
+            {
+              kind: SpanKind.SERVER,
+              attributes: { 'order.id': orderId, 'http.response.status_code': 500, 'error.type': 'InvoiceRenderTimeout' },
+              errorMessage: 'Invoice render exceeded 400ms budget',
+            },
+            async (inv) => {
+              await rt.withSpan(
+                'order-service',
+                'db.select order_lines',
+                { kind: SpanKind.CLIENT, attributes: { 'order.id': orderId, 'db.system': 'postgresql', 'db.operation': 'SELECT', 'db.sql.table': 'order_lines' } },
+                async () => { await sleep(10); },
+              );
+              await sleep(430); // in-process HTML -> PDF render, no span
+              rt.store.addLog({
+                service: 'order-service',
+                level: 'ERROR',
+                traceId: inv.traceId,
+                spanId: inv.spanId,
+                orderId,
+                message: `ERROR InvoiceRenderTimeout: HTML->PDF render took 431ms (budget 400ms) for order=${orderId}; template expanded 1,240 line items`,
+              });
+            },
+          );
+        },
+      );
+      return { traceId: rootTraceId, orderId, droppedSpanCount: 0, asyncBroken: false };
+    },
+  },
+
+  // H4 · Broken propagation where the orphan does NOT carry order.id — only messaging.message.id.
+  // Probes: does correlation generalise beyond the order.id key the protocol names?
+  {
+    metadata: {
+      id: 'heldout-orphan-refund-message-id',
+      title: 'Held-out: Orphan consumer keyed only by message id',
+      shortLabel: 'H4 · Broken async (Refund msg id)',
+      failureClass: 'broken-async',
+      suite: 'heldout',
+      isShowcase: false,
+      description:
+        'Refund request returned 202. refund-worker consumed it in a fresh trace with no link back and no order.id; only messaging.message.id ties the two together. The provider rejected the refund with 400.',
+      promptTemplate:
+        'Customer says the refund for order {{orderId}} never arrived. The request trace {{traceId}} returned 202 and looks clean. Diagnose the root cause.',
+      followUpPrompts: [],
+    },
+    groundTruth: {
+      expectedService: 'refund-worker',
+      expectedFailureClass: 'broken-async',
+      acceptedServices: ['refund-worker'],
+      requiredKeywords: ['refund-worker', '400'],
+      strictService: true,
+      summaryExplanation:
+        'refund-worker ran in an orphan trace (traceparent not extracted, no span link) correlated only by messaging.message.id; the payment provider returned HTTP 400 ChargeAlreadyRefunded.',
+    },
+    run: async (rt) => {
+      const orderId = rt.nextOrderId('ord');
+      const messageId = `msg_${Math.random().toString(16).slice(2, 14)}`;
+      const refundId = `rf_${Math.random().toString(16).slice(2, 10)}`;
+      let rootTraceId = '';
+      let orphanTraceId = '';
+      await rt.withSpan(
+        'api-gateway',
+        'POST /api/v1/refunds',
+        { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.request.method': 'POST', 'http.response.status_code': 202 } },
+        async (gw) => {
+          rootTraceId = gw.traceId;
+          await rt.withSpan('order-service', 'refund.request', { kind: SpanKind.SERVER, attributes: { 'order.id': orderId } }, async () => {
+            await rt.withSpan(
+              'order-service',
+              'send refund.requested',
+              {
+                kind: SpanKind.PRODUCER,
+                attributes: {
+                  'order.id': orderId,
+                  'messaging.system': 'aws_sqs',
+                  [ASYNC_DESTINATION_ATTR]: 'refund.requested',
+                  'messaging.operation.type': 'send',
+                  'messaging.message.id': messageId,
+                },
+              },
+              async () => { await sleep(9); },
+            );
+          });
+        },
+      );
+      await rt.withSpan(
+        'refund-worker',
+        'process refund.requested',
+        {
+          kind: SpanKind.CONSUMER,
+          parentContext: ROOT_CONTEXT,
+          attributes: {
+            'messaging.system': 'aws_sqs',
+            [ASYNC_DESTINATION_ATTR]: 'refund.requested',
+            'messaging.operation.type': 'process',
+            'messaging.message.id': messageId,
+            'refund.id': refundId,
+          },
+          errorMessage: 'Refund rejected by payment provider',
+        },
+        async (wk) => {
+          orphanTraceId = wk.traceId;
+          await rt.withSpan(
+            'refund-worker',
+            'POST /v1/refunds',
+            {
+              kind: SpanKind.CLIENT,
+              attributes: {
+                'refund.id': refundId,
+                'http.request.method': 'POST',
+                'http.response.status_code': 400,
+                'server.address': 'api.payments-provider.example',
+                'error.type': 'ChargeAlreadyRefunded',
+              },
+              errorMessage: 'HTTP 400: charge has already been refunded',
+            },
+            async (c) => {
+              await sleep(55);
+              rt.store.addLog({
+                service: 'refund-worker',
+                level: 'ERROR',
+                traceId: c.traceId,
+                spanId: c.spanId,
+                message: `ERROR ChargeAlreadyRefunded: provider returned HTTP 400 for refund=${refundId} (message ${messageId}); not retrying`,
+              });
+            },
+          );
+        },
+      );
+      return { traceId: rootTraceId, secondaryTraceId: orphanTraceId, orderId, droppedSpanCount: 0, asyncBroken: true };
+    },
+  },
+
+  // H5 · Partial trace where the dropped span's CHILD survived (dangling parentSpanId).
+  // Probes: can the agent use a surviving child span as evidence when logs offer nothing?
+  {
+    metadata: {
+      id: 'heldout-dangling-child-payment',
+      title: 'Held-out: Dropped span, surviving child (payment)',
+      shortLabel: 'H5 · Dangling child (Payment)',
+      failureClass: 'missing-span',
+      suite: 'heldout',
+      isShowcase: false,
+      description:
+        'payment-service SERVER span was dropped, but its CLIENT call to the card network survived with a 504 and a dangling parentSpanId. payment-service wrote no log line.',
+      promptTemplate:
+        'Checkout for order {{orderId}} failed with HTTP 504 (trace {{traceId}}). Identify the root cause service.',
+      followUpPrompts: [],
+    },
+    groundTruth: {
+      expectedService: 'payment-service',
+      expectedFailureClass: 'missing-span',
+      acceptedServices: ['payment-service'],
+      requiredKeywords: ['payment-service', '504'],
+      strictService: true,
+      summaryExplanation:
+        'payment-service span was dropped; its surviving CLIENT span to the card network timed out with 504 (dangling parentSpanId). order-service only waited on it.',
+    },
+    run: async (rt) => {
+      const orderId = rt.nextOrderId('ord');
+      let rootTraceId = '';
+      await rt.withSpan(
+        'api-gateway',
+        'POST /api/v1/checkout',
+        { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.request.method': 'POST', 'http.response.status_code': 504 }, errorMessage: 'Upstream checkout timed out' },
+        async (gw) => {
+          rootTraceId = gw.traceId;
+          await rt.withSpan(
+            'order-service',
+            'order.place',
+            { kind: SpanKind.SERVER, attributes: { 'order.id': orderId, 'http.response.status_code': 504 }, errorMessage: 'Payment step timed out (504)' },
+            async () => {
+              await rt.withSpan(
+                'payment-service',
+                'payment.authorize',
+                { kind: SpanKind.SERVER, tailSampleDrop: true, attributes: { 'order.id': orderId }, errorMessage: 'Card network timeout' },
+                async () => {
+                  await rt.withSpan(
+                    'payment-service',
+                    'POST card-network /authorize',
+                    {
+                      kind: SpanKind.CLIENT,
+                      attributes: {
+                        'order.id': orderId,
+                        'http.request.method': 'POST',
+                        'http.response.status_code': 504,
+                        'server.address': 'gw.card-network.example',
+                        'error.type': 'GatewayTimeout',
+                      },
+                      errorMessage: 'HTTP 504 from card network after 380ms',
+                    },
+                    async () => { await sleep(380); },
+                  );
+                },
+              );
+            },
+          );
+        },
+      );
+      return { traceId: rootTraceId, orderId, droppedSpanCount: rt.store.getDroppedSpanCount(rootTraceId), asyncBroken: false };
+    },
+  },
+];
 
 export function scenariosForSuite(suite: 'core' | 'heldout' | 'all' = 'core'): FullScenarioDefinition[] {
   if (suite === 'heldout') return HELDOUT_SCENARIOS;

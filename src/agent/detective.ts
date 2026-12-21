@@ -192,6 +192,11 @@ export function inferSuspectedService(answer: string): string {
     'shipping-service',
     'order-service',
     'api-gateway',
+    // held-out scenario services (answer parsing only)
+    'catalog-service',
+    'recommendation-service',
+    'ledger-worker',
+    'refund-worker',
   ];
 
   // 1. Explicit structured heading/label from v2 protocol (highest precision)
