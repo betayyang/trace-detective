@@ -227,6 +227,9 @@ async function main(): Promise<void> {
       variants: { type: 'string', default: ALL_VARIANTS.join(',') },
       scenarios: { type: 'string' },
       out: { type: 'string' },
+      // Sensitivity check: empty the sandbox before EVERY scenario, so an agent can only see
+      // the traces / logs of the scenario it is diagnosing (default: one reset per repeat).
+      'reset-per-scenario': { type: 'boolean', default: false },
     },
   });
   const suite = values.suite === 'core' || values.suite === 'heldout' ? values.suite : 'all';
@@ -272,6 +275,9 @@ async function main(): Promise<void> {
     await fetchJson(`${SANDBOX_BASE_URL}/api/reset`, { method: 'POST' });
     console.log(`\n— repeat ${rep}/${repeats} (sandbox reset)`);
     for (const sc of scenarios) {
+      if (values['reset-per-scenario']) {
+        await fetchJson(`${SANDBOX_BASE_URL}/api/reset`, { method: 'POST' });
+      }
       const trigger = await fetchJson<ScenarioTriggerResult>(`${SANDBOX_BASE_URL}/scenarios/${encodeURIComponent(sc.id)}/trigger`, {
         method: 'POST',
       });
@@ -294,6 +300,9 @@ async function main(): Promise<void> {
     'Base URL': process.env.DASHSCOPE_BASE_URL || DEFAULT_BASE_URL,
     Suite: suite,
     Repeats: repeats,
+    'Store isolation': values['reset-per-scenario']
+      ? 'per scenario (only the diagnosed scenario is in the sandbox)'
+      : 'per repeat (all scenarios of a repeat share one sandbox)',
     'Git commit': process.env.GIT_COMMIT ?? 'n/a',
   };
   await fs.mkdir(outDir, { recursive: true });
