@@ -1,6 +1,6 @@
 import * as Sentry from '@sentry/node';
 import type OpenAI from 'openai';
-import type { AgentMode, ToolCallRecord } from '../shared/types.js';
+import type { AgentFeatures, ToolCallRecord } from '../shared/types.js';
 
 export const SANDBOX_BASE_URL = `http://localhost:${process.env.SANDBOX_PORT || 4100}`;
 const MAX_SPAN_RESULT_BYTES = 32 * 1024;
@@ -102,14 +102,32 @@ export const V2_TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
-export function getToolDefinitions(mode: AgentMode): ToolDefinition[] {
-  return mode === 'v1' ? V1_TOOL_DEFINITIONS : V2_TOOL_DEFINITIONS;
+export function getToolDefinitions(features: AgentFeatures): ToolDefinition[] {
+  if (features.traceTool === 'raw') return V1_TOOL_DEFINITIONS;
+  if (features.correlationTools) return V2_TOOL_DEFINITIONS;
+  // Ablation: summary tools without cross-trace search or order_id/level log filters
+  const v1Logs = V1_TOOL_DEFINITIONS.find((d) => d.function.name === 'query_service_logs')!;
+  return V2_TOOL_DEFINITIONS.filter((d) => d.function.name !== 'find_related_traces').map((d) =>
+    d.function.name === 'query_service_logs' ? v1Logs : d,
+  );
 }
 
-function getToolDescription(toolName: string, mode: AgentMode): string {
-  const defs = getToolDefinitions(mode);
-  const found = defs.find((d) => d.function.name === toolName);
-  return found?.function.description ?? toolName;
+/**
+ * How many records a tool returned (log lines, related traces, spans), or undefined
+ * when the payload has no countable collection. A 200 OK with count 0 is the
+ * "empty success" that never shows up as a Tool Error.
+ */
+export function countToolResult(content: string): number | undefined {
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    if (Array.isArray(parsed.logs)) return parsed.logs.length;
+    if (Array.isArray(parsed.matches)) return parsed.matches.length;
+    if (Array.isArray(parsed.spans)) return parsed.spans.length;
+    if (typeof parsed.count === 'number') return parsed.count;
+  } catch {
+    // non-JSON payload
+  }
+  return undefined;
 }
 
 async function fetchJson(url: string): Promise<unknown> {
@@ -129,12 +147,14 @@ export async function executeAgentTool(params: {
   toolCallId: string;
   toolName: string;
   rawArgs: string;
-  mode: AgentMode;
+  features: AgentFeatures;
   agentName: string;
   sandboxBaseUrl?: string;
 }): Promise<{ content: string; record: ToolCallRecord }> {
   const baseUrl = params.sandboxBaseUrl || SANDBOX_BASE_URL;
   const startedAt = Date.now();
+  const toolDefs = getToolDefinitions(params.features);
+  const toolDef = toolDefs.find((d) => d.function.name === params.toolName);
   let parsedArgs: Record<string, unknown> = {};
   try {
     parsedArgs = params.rawArgs ? (JSON.parse(params.rawArgs) as Record<string, unknown>) : {};
@@ -151,12 +171,15 @@ export async function executeAgentTool(params: {
         'gen_ai.agent.name': params.agentName,
         'gen_ai.pipeline.name': 'otel-root-cause-diagnosis',
         'gen_ai.tool.name': params.toolName,
-        'gen_ai.tool.description': getToolDescription(params.toolName, params.mode),
+        'gen_ai.tool.description': toolDef?.function.description ?? params.toolName,
         'gen_ai.tool.call.arguments': JSON.stringify(parsedArgs),
       },
     },
     async (span) => {
       try {
+        if (!toolDef) {
+          throw new Error(`Tool "${params.toolName}" is not available to ${params.agentName}`);
+        }
         let result: unknown;
         switch (params.toolName) {
           case 'get_trace': {
@@ -167,6 +190,9 @@ export async function executeAgentTool(params: {
           case 'get_trace_summary': {
             const traceId = String(parsedArgs.trace_id || '');
             result = await fetchJson(`${baseUrl}/api/traces/${encodeURIComponent(traceId)}/summary`);
+            if (!params.features.integrityAudit && result && typeof result === 'object') {
+              delete (result as Record<string, unknown>).integrity;
+            }
             break;
           }
           case 'inspect_trace_completeness': {
@@ -194,22 +220,27 @@ export async function executeAgentTool(params: {
             const qs = new URLSearchParams();
             if (parsedArgs.service) qs.set('service', String(parsedArgs.service));
             if (parsedArgs.trace_id) qs.set('traceId', String(parsedArgs.trace_id));
-            if (params.mode === 'v2' && parsedArgs.order_id) {
+            if (params.features.correlationTools && parsedArgs.order_id) {
               qs.set('orderId', String(parsedArgs.order_id));
             }
-            if (params.mode === 'v2' && parsedArgs.level) {
+            if (params.features.correlationTools && parsedArgs.level) {
               qs.set('level', String(parsedArgs.level));
             }
             result = await fetchJson(`${baseUrl}/api/logs?${qs.toString()}`);
             break;
           }
           default:
-            throw new Error(`Unknown tool "${params.toolName}" for mode ${params.mode}`);
+            throw new Error(`Unknown tool "${params.toolName}"`);
         }
 
         const content = JSON.stringify(result);
         const resultBytes = Buffer.byteLength(content, 'utf8');
         span.setAttribute('tool.result_bytes', resultBytes);
+        const resultCount = countToolResult(content);
+        if (resultCount !== undefined) {
+          span.setAttribute('tool.result_count', resultCount);
+          span.setAttribute('tool.result_empty', resultCount === 0);
+        }
         span.setAttribute(
           'gen_ai.tool.call.result',
           resultBytes > MAX_SPAN_RESULT_BYTES
@@ -226,6 +257,7 @@ export async function executeAgentTool(params: {
             args: parsedArgs,
             resultPreview: content.length > 260 ? `${content.slice(0, 260)}…` : content,
             resultBytes,
+            resultCount,
             durationMs,
             isError: false,
           },

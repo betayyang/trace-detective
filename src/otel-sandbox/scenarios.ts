@@ -1019,6 +1019,22 @@ export const SCENARIOS: FullScenarioDefinition[] = [
   },
 ];
 
+/**
+ * Held-out scenarios: written only after the agent (all variants) and the integrity
+ * detector were frozen in git, and never used to tune either. See git history.
+ */
+export const HELDOUT_SCENARIOS: FullScenarioDefinition[] = [];
+
+export function scenariosForSuite(suite: 'core' | 'heldout' | 'all' = 'core'): FullScenarioDefinition[] {
+  if (suite === 'heldout') return HELDOUT_SCENARIOS;
+  if (suite === 'all') return [...SCENARIOS, ...HELDOUT_SCENARIOS];
+  return SCENARIOS;
+}
+
+function findScenario(scenarioId: string): FullScenarioDefinition | undefined {
+  return scenariosForSuite('all').find((s) => s.metadata.id === scenarioId);
+}
+
 export function createSandboxRuntime(store: TraceStore): ScenarioRuntime {
   const exporter = new InMemoryOtlpExporter(store);
   return new ScenarioRuntime(store, exporter);
@@ -1028,7 +1044,7 @@ export async function triggerScenario(
   rt: ScenarioRuntime,
   scenarioId: string,
 ): Promise<ScenarioTriggerResult> {
-  const def = SCENARIOS.find((s) => s.metadata.id === scenarioId);
+  const def = findScenario(scenarioId);
   if (!def) {
     throw new Error(`Unknown scenario: ${scenarioId}`);
   }
@@ -1055,5 +1071,5 @@ export async function triggerScenario(
 }
 
 export function getScenarioGroundTruth(scenarioId: string): ScenarioGroundTruth | undefined {
-  return SCENARIOS.find((s) => s.metadata.id === scenarioId)?.groundTruth;
+  return findScenario(scenarioId)?.groundTruth;
 }

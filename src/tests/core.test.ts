@@ -187,3 +187,31 @@ test('inferSuspectedService prioritizes explicit root cause service over "no out
   );
   assert.equal(inferSuspectedService('Healthy end-to-end trace with no backend outage.'), 'none');
 });
+
+test('Variants: v1/v2 presets keep the original tool sets; each ablation switches off exactly one fix', async () => {
+  const { VARIANT_FEATURES, ALL_VARIANTS } = await import('../agent/variants.js');
+  const { getToolDefinitions, V1_TOOL_DEFINITIONS, V2_TOOL_DEFINITIONS } = await import('../agent/tools.js');
+  assert.equal(getToolDefinitions(VARIANT_FEATURES.v1), V1_TOOL_DEFINITIONS);
+  assert.equal(getToolDefinitions(VARIANT_FEATURES.v2), V2_TOOL_DEFINITIONS);
+
+  const v2 = VARIANT_FEATURES.v2;
+  for (const variant of ALL_VARIANTS.filter((v) => v.startsWith('v2-no-'))) {
+    const f = VARIANT_FEATURES[variant];
+    const diff = (Object.keys(v2) as Array<keyof typeof v2>).filter((k) => f[k] !== v2[k]);
+    assert.equal(diff.length, 1, `${variant} should differ from v2 in exactly one feature, got ${diff.join(',')}`);
+  }
+
+  const noCorr = getToolDefinitions(VARIANT_FEATURES['v2-no-correlation']).map((d) => d.function.name);
+  assert.ok(!noCorr.includes('find_related_traces'));
+  const logsDef = getToolDefinitions(VARIANT_FEATURES['v2-no-correlation']).find((d) => d.function.name === 'query_service_logs');
+  assert.ok(logsDef && !JSON.stringify(logsDef).includes('order_id'));
+});
+
+test('countToolResult recognises empty 200 OK payloads', async () => {
+  const { countToolResult } = await import('../agent/tools.js');
+  assert.equal(countToolResult('{"count":0,"logs":[]}'), 0);
+  assert.equal(countToolResult('{"attrKey":"order.id","matches":[]}'), 0);
+  assert.equal(countToolResult('{"traceId":"x","spans":[{},{}]}'), 2);
+  assert.equal(countToolResult('{"error":"HTTP 404"}'), undefined);
+  assert.equal(countToolResult('not json'), undefined);
+});
