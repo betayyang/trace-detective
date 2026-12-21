@@ -162,6 +162,9 @@ Main run: shared sandbox store, 3 repeats, commit `bf91583`.
 | Avg tool calls per run, core | 7.6 | 2.1 |
 | p50 / p95 latency, core | 8.8 s / 15.3 s | 5.3 s / 8.1 s |
 | Step-cap hits (51 runs) | 5 | 0 |
+| Cost per run at list price (51 runs) †† | $0.0045 | $0.0016 (−63%) |
+
+†† Token counts come from Sentry's `gen_ai.chat` spans and match my local logs exactly. They are priced at Alibaba Model Studio's published Singapore rate for `deepseek-v4-flash-0731` in peak hours, when this run took place: $0.44 per 1M input tokens, $1.32 per 1M output tokens, and cache hits at 10% of the input price. This is list price, not my bill. Cost falls less than tokens for two reasons. About 70% of input tokens were cache hits. And output, priced at three times input, fell less.
 
 **Strict vs lenient.**
 - *Lenient* was the scoring in the first post: the answer only has to name the right service somewhere.
@@ -286,11 +289,12 @@ Most screenshots are inline above. The 2x originals and the exact Explore querie
 
 ## Bonus
 
-Three things the Sentry UI taught me:
+Four things the Sentry UI taught me:
 
 1. **A run that hits the step cap stays green.** v1's `invoke_agent` span ended `status: ok` with `Issues: 0`. v2 sets `status: error` (`max_steps_exceeded`) and `error.type = MaxStepsExceededError`. Even then, only a monitor turns that into an alert.
 2. **Cached tokens didn't reach the parent span.** The auto-instrumented `gen_ai.chat` spans recorded prompt-cache hits (94K cached input tokens in the 4-minute first run), but my manual `invoke_agent` span showed 0. `detective.ts` now rolls `prompt_tokens_details.cached_tokens` up into `gen_ai.usage.cache_read.input_tokens`.
 3. **Boolean span attributes need typed filters.** `tags[guardrail.empty_tool_loop_tripped,boolean]:true` works in Explore and in monitors. The UI chip reads `guardrail.empty_tool_loop_tripped is true`, but typing `guardrail.empty_tool_loop_tripped:true` matches nothing. Numbers work the same way: `tags[tool.result_count,number]:0`.
+4. **Check the cost estimate against your provider's price sheet.** For the 357-run matrix, Sentry's cost estimate (the `gen_ai.cost.*` values on the spans) came to $0.213. The same tokens at Alibaba's published peak rate cost $0.79, or $0.40 off-peak. Sentry's token counts matched my local logs exactly, so the gap is in the price it applies: its figure implies $0.60 per 1M output tokens, against $1.32 listed at peak and $0.66 off-peak. Trust the token counts; for dollar amounts, price the tokens yourself.
 
 ## What's Next
 
