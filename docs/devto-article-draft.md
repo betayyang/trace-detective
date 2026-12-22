@@ -128,13 +128,15 @@ The matrix runs went to their own Sentry environment (`eval-matrix`), so nothing
 
 ### 1. The first run: 25 guesses, zero errors (Dec 20)
 
-On `broken-async-inventory-deadlock`, the request trace was entirely green. The failing `inventory-worker` ran in an orphan trace that was linked to the request only by `order.id`. v1 could filter logs only by service and trace ID. Every guess came back `{"count":0,"logs":[]}` with `200 OK`. The run: **26 tool calls, 25 of them log queries, 35,717 input tokens, 13.50 s, 69 spans, `Issues: 0`**, and the answer `unknown`.
+On `broken-async-inventory-deadlock`, the request trace was entirely green. The failing `inventory-worker` ran in an orphan trace that was linked to the request only by `order.id`. v1 could filter logs only by service and trace ID. Every guess returned `200 OK`. 18 of the 25 came back `{"count":0,"logs":[]}`; the other 7 found one row each, either `order-service`'s own `Enqueued order.created … (HTTP 200 returned to client)` or an `api-gateway` 504 from a different order. None of them mentioned `inventory-worker`. The run: **26 tool calls, 25 of them log queries, 35,717 input tokens, 13.50 s, 69 spans, `Issues: 0`**, and the answer `unknown`.
 
 `Tool Errors: No data to plot.` An empty `200 OK` is invisible to default error monitoring.
 
 ![Sentry AI Agents Tool Details: query_service_logs called 90 times, no tool errors](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/wt1cadjf9kd9r21o4r44.png)
 
-![v1's 69-span waterfall on broken-async-inventory-deadlock (trace caccabbf754641878db90d141ba40abd)](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/5qw2g435zugcoaabigyu.png)
+![Sentry Conversations timeline of the Dec 20 v1 run: 8 LLM calls, 26 tool calls, Errors 0](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/07-conversation-v1-dec20-25-guesses.png)
+
+*The same run in Sentry's Conversations view: 8 LLM calls, 37K tokens in total (35,717 of them input), 13.50 s, `Errors 0`. Eighteen `query_service_logs` rows are 21 B, the exact size of `{"count":0,"logs":[]}`; this run predates `tool.result_count`, so byte size is the only empty-result signal on these spans.*
 
 ### 2. The five changes in v2
 
@@ -180,6 +182,10 @@ All three of v2's strict misses on the core suite are the same scenario: turn 2 
 ![Explore, grouped by gen_ai.agent.name: average input tokens and p50 latency per agent turn](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
 
 *Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages 15K input tokens per turn, v2 4.7K.*
+
+![Sentry AI Agents overview, filtered to TraceDetective-v1 (top) and TraceDetective-v2 (bottom)](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/06-agents-overview-v1-vs-v2.png)
+
+*AI Agents overview, `eval-matrix`, 08:21–09:15 UTC. Each variant ran 60 agent turns (51 runs plus the 9 second turns of the multi-turn scenarios); v1 made 359 tool calls, 298 of them `query_service_logs`, and v2 made 125.*
 
 ### 4. Which fix mattered: leave-one-out ablation
 
@@ -282,21 +288,23 @@ It catches about a third of wrong answers, and roughly three in four of its aler
 
 ## Traces and Screenshots
 
-Most screenshots are inline above. The 2x originals and the exact Explore queries are in [`docs/screenshots/sentry-2026-12-21`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). Two more views from the first run (Dec 20):
+Most screenshots are inline above. The 2x originals and the exact Explore queries are in [`docs/screenshots/sentry-2026-12-21`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). Two more views:
 
-**v2's 3-call fix for the 25-guess scenario.** Three calls (`get_trace_summary` → `find_related_traces` → `query_service_logs`) find `inventory-worker`'s `40P01` deadlock.
+**v2's 3-call fix for the 25-guess scenario (Dec 20).** Three calls (`get_trace_summary` → `find_related_traces` → `query_service_logs`) find `inventory-worker`'s `40P01` deadlock.
 
 ![v2's three-call diagnosis of inventory-worker in Sentry](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/zuwwwxxqzb2rp791zwww.png)
 
-**A multi-turn conversation under one `gen_ai.conversation.id`.** Checkout (`payment-service` 504), then refund (`refund-service` ledger lock): 2 traces, 4 LLM calls.
+**What compaction does to a conversation.** The same two-turn scenario (checkout, `payment-service` 504, then refund, `refund-service` ledger lock) under one `gen_ai.conversation.id`, repeat 1: v2 with turn compaction (top), `v2-no-compaction` (bottom).
 
-![Multi-turn Conversations view in Sentry](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/1mzpsbhl1q312fgjr7s5.png)
+![Sentry Conversations view of multi-turn-checkout-then-refund with turn compaction (8.5K tokens) and without (10.1K tokens)](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/08-conversation-compaction-vs-none.png)
+
+*Turn 1 is about the same size in both; in turn 2 the first model call drops from 2.6K to 1.7K tokens (input plus output), because turn 1's tool output is now a one-line digest. Over all 9 multi-turn runs, turn-2 input falls 28% (5,650 → 4,092) while turn 1 stays flat (3,240 vs 3,309): that is the whole 17% saving.*
 
 ## Bonus
 
 **The three bonus checks:**
 
-- **Conversations.** Each turn sets `gen_ai.conversation.id`, so a multi-turn investigation shows up in Sentry as one conversation: a checkout failure (`payment-service` 504), then a refund (`refund-service` ledger lock), across 2 traces and 4 LLM calls (screenshot above). Turn compaction keeps these conversations cheap: collapsing earlier turns' tool output into one-line digests cuts multi-turn input tokens by about 17% (8,890 → 7,401).
+- **Conversations.** Each turn sets `gen_ai.conversation.id`, so a multi-turn investigation shows up in Sentry as one conversation: a checkout failure (`payment-service` 504), then a refund (`refund-service` ledger lock), across 2 traces and 4 LLM calls (screenshot above). Turn compaction keeps these conversations cheap: collapsing earlier turns' tool output into one-line digests cuts multi-turn input tokens by about 17% (8,890 → 7,401), all of it in the second turn.
 - **Broken tool calls.** None of them threw. They returned `200 OK` with zero rows: 220 calls from v1 and 19 from v2 in the main run (section 7). Once every `gen_ai.execute_tool` span carries `tool.result_count`, those calls become an Explore filter and a warning sign: runs with 3+ empty results fail 62% of the time. Three empty results in a row also trip the loop guard, and the guard's span attribute, together with the step-cap flag, is what the monitor behind `TRACE-DETECTIVE-1` watches.
 - **Wasted tokens.** The first run burned 35,717 input tokens on 25 blind log queries and still answered `unknown`. On the core suite, v2 cuts input tokens per run by 75% (20,737 → 5,150), and the ablation names the diagnosis protocol as the main lever: without it, tokens rise 72%. One cost was hidden at first: cached tokens never reached my parent span until I rolled them up (item 2 below).
 
