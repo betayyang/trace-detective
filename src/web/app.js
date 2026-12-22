@@ -232,17 +232,25 @@ function renderWaterfall(wf) {
   els.payloadBadge.textContent = `raw ${fmtBytes(p.rawBytes)} → summary ${fmtBytes(p.summaryBytes)} (-${Math.round((1 - p.summaryBytes / Math.max(1, p.rawBytes)) * 100)}%)`;
   els.payloadBadge.classList.remove('hidden');
 
-  if (p.completeness.isComplete && wf.relatedTraces.length === 0) {
+  const items = [...p.completeness.warnings];
+  // Gaps with an expected peer are already summarized in warnings; list the rest so the count matches the waterfall.
+  for (const gap of p.completeness.unexplainedTimeGaps || []) {
+    if (!gap.expectedDownstreamHint) {
+      items.push(`Unexplained ${gap.gapDurationMs}ms gap in ${gap.parentService} (${gap.parentSpanName}): no child span covers that window, so a downstream span may have been dropped.`);
+    }
+  }
+  for (const rel of wf.relatedTraces) {
+    if (rel.isAsyncOrphan) {
+      items.push(`Disconnected async trace found (${rel.traceId.slice(0, 12)}…) with ${rel.summary.errorCount} error span(s) — no parent span in this trace; found by order.id or messaging.message.id.`);
+    }
+  }
+
+  // A complete trace whose related traces are ordinary (e.g. the next turn's trace) is still healthy: no "Warnings (0)" box.
+  if (p.completeness.isComplete && items.length === 0) {
     els.completenessAlert.className = 'alert-box ok';
     els.completenessAlert.innerHTML = `<strong>Trace Integrity OK</strong>No dangling parent references, missing downstream gaps, or broken async links detected.`;
     els.completenessAlert.classList.remove('hidden');
   } else {
-    const items = [...p.completeness.warnings];
-    for (const rel of wf.relatedTraces) {
-      if (rel.isAsyncOrphan) {
-        items.push(`Disconnected async trace found (${rel.traceId.slice(0, 12)}…) with ${rel.summary.errorCount} error span(s) — no parent span in this trace; found by order.id or messaging.message.id.`);
-      }
-    }
     els.completenessAlert.className = 'alert-box';
     els.completenessAlert.innerHTML = `<strong>Completeness Audit Warnings (${items.length})</strong><ul>${items.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>`;
     els.completenessAlert.classList.remove('hidden');
