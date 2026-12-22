@@ -2,7 +2,7 @@
 title: Every Tool Returned 200 OK. My OpenTelemetry Agent Still Guessed 25 Times and Gave Up.
 published: true
 tags: devchallenge, sentrychallenge, opentelemetry, ai
-cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/w588ry0ebg9j88pdjy4b.png
+cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/0tspryqzz0fjai21w8ub.png
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
@@ -179,7 +179,7 @@ All three of v2's strict misses on the core suite are the same scenario: turn 2 
 
 ![Explore, grouped by gen_ai.agent.name: average input tokens and p50 latency per agent turn](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
 
-*Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages about 15.2K input tokens per turn, v2 about 4.8K.*
+*Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages 15K input tokens per turn, v2 4.7K.*
 
 ### 4. Which fix mattered: leave-one-out ablation
 
@@ -272,7 +272,7 @@ span.op:gen_ai.invoke_agent (tags[guardrail.empty_tool_loop_tripped,boolean]:tru
 
 ![Explore: agent turns where the guard tripped or the step cap was hit, by variant (7/5/5/4/4/2)](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/03-explore-guard-or-step-cap-by-variant.png)
 
-*v2-no-guard has no guard and never hit the step cap, so it has no bar.*
+*v2-no-guard has no guard and never hit the step cap, so it has no row.*
 
 The monitor was created after the matrix runs, so it never saw them. To check it, I ran a separate smoke test: H4 × v2 × 3, in its own environment. The guard tripped in 2 of the 3 runs, and a few minutes later the monitor opened **`TRACE-DETECTIVE-1`**:
 
@@ -294,7 +294,13 @@ Most screenshots are inline above. The 2x originals and the exact Explore querie
 
 ## Bonus
 
-Four things I learned along the way:
+**The three bonus checks:**
+
+- **Conversations.** Each turn sets `gen_ai.conversation.id`, so a multi-turn investigation shows up in Sentry as one conversation: a checkout failure (`payment-service` 504), then a refund (`refund-service` ledger lock), across 2 traces and 4 LLM calls (screenshot above). Turn compaction keeps these conversations cheap: collapsing earlier turns' tool output into one-line digests cuts multi-turn input tokens by about 17% (8,890 → 7,401).
+- **Broken tool calls.** None of them threw. They returned `200 OK` with zero rows: 220 calls from v1 and 19 from v2 in the main run (section 7). Once every `gen_ai.execute_tool` span carries `tool.result_count`, those calls become an Explore filter and a warning sign: runs with 3+ empty results fail 62% of the time. Three empty results in a row also trip the loop guard, and the guard's span attribute, together with the step-cap flag, is what the monitor behind `TRACE-DETECTIVE-1` watches.
+- **Wasted tokens.** The first run burned 35,717 input tokens on 25 blind log queries and still answered `unknown`. On the core suite, v2 cuts input tokens per run by 75% (20,737 → 5,150), and the ablation names the diagnosis protocol as the main lever: without it, tokens rise 72%. One cost was hidden at first: cached tokens never reached my parent span until I rolled them up (item 2 below).
+
+**Four more things I learned along the way:**
 
 1. **A run that hits the step cap stays green.** v1's `invoke_agent` span ended `status: ok` with `Issues: 0`. v2 sets `status: error` (`max_steps_exceeded`) and `error.type = MaxStepsExceededError`. Even then, only a monitor turns that into an alert.
 2. **Cached tokens didn't reach the parent span.** The auto-instrumented `gen_ai.chat` spans recorded prompt-cache hits (94K cached input tokens in the 4-minute first run), but my manual `invoke_agent` span showed 0. `detective.ts` now rolls `prompt_tokens_details.cached_tokens` up into `gen_ai.usage.cache_read.input_tokens`.
@@ -305,6 +311,7 @@ Four things I learned along the way:
 
 - **Fix the knock-out leak and rerun `v2-no-correlation`.** A removed tool should fail loudly instead of silently dropping filters.
 - **Correlate by `messaging.message.id`**, the key v2 already reads but never searches by (H4).
+  - *Update (Dec 21):* In the comments, @ritamgit_alt suggested that the guard's hint should list the keys actually on the trace and skip the ones that already came back empty. I built that as a separate variant, `v2-dynamic-hint`, on [branch `feat/dynamic-guard-hint`](https://github.com/betayyang/trace-detective/commit/70e8af3ede8c1b6fd01c398a1a4575ce2030cb49); the frozen `v2` and `main` are untouched. When the guard trips, it now names the untried `*.id` keys it has seen on the trace and still lets `find_related_traces` try each of them once. H4 went from 0/3 to 3/3 in both the shared and the isolated run, for 4–6K more input tokens per run (14.2K–15.8K vs 9.6K–9.8K). Core held at 33/36 strict with no guard trips. H1 dipped to 1/3, but the guard never fired there, so that is n = 3 noise again. A caveat: I designed this fix after watching v2 fail H4, so H4 is no longer a held-out test for this variant. The 3/3 shows the fix does what it was built for, not that it generalizes.
 - **A trace-to-eval loop.** Any production span flagged by the monitor becomes a regression case for `npm run eval:matrix`, so Sentry evidence drives the next version instead of prompt drift.
 - **An MCP server for the OTel tools**, with `@sentry/node`'s MCP monitoring tracing calls across a real transport boundary.
 
