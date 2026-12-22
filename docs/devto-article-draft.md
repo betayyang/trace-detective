@@ -238,6 +238,8 @@ The trace shows the failure honestly: 11.31 s, 21 spans, **`Issues: 0`**, and th
 
 ![H4, v2, run 1: a wrong answer with Issues 0](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/04-h4-v2-trace-issues-0.png)
 
+*Update (Dec 21): a fix suggested in the comments takes H4 to 3/3. I designed it after seeing this failure, so it is not a held-out result; details in What's Next.*
+
 ### 7. "200 OK but empty" predicts a wrong answer
 
 Shared run, all 7 variants, HMAC scenario excluded (336 runs, 56 strict failures):
