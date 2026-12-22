@@ -179,7 +179,7 @@ All three of v2's strict misses on the core suite are the same scenario: turn 2 
 
 ![Explore, grouped by gen_ai.agent.name: average input tokens and p50 latency per agent turn](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
 
-*Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages about 15.2K input tokens per turn, v2 about 4.8K.*
+*Explore, 08:15–09:15 UTC, one aborted dry-run trace excluded. These are per turn (one `invoke_agent` span each), not per run: v1 averages 15K input tokens per turn, v2 4.7K.*
 
 ### 4. Which fix mattered: leave-one-out ablation
 
@@ -272,7 +272,7 @@ span.op:gen_ai.invoke_agent (tags[guardrail.empty_tool_loop_tripped,boolean]:tru
 
 ![Explore: agent turns where the guard tripped or the step cap was hit, by variant (7/5/5/4/4/2)](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/03-explore-guard-or-step-cap-by-variant.png)
 
-*v2-no-guard has no guard and never hit the step cap, so it has no bar.*
+*v2-no-guard has no guard and never hit the step cap, so it has no row.*
 
 The monitor was created after the matrix runs, so it never saw them. To check it, I ran a separate smoke test: H4 × v2 × 3, in its own environment. The guard tripped in 2 of the 3 runs, and a few minutes later the monitor opened **`TRACE-DETECTIVE-1`**:
 
@@ -305,6 +305,7 @@ Four things I learned along the way:
 
 - **Fix the knock-out leak and rerun `v2-no-correlation`.** A removed tool should fail loudly instead of silently dropping filters.
 - **Correlate by `messaging.message.id`**, the key v2 already reads but never searches by (H4).
+  - *Update (Dec 21):* Following @ritamgit_alt's suggestion in the comments, I tested a separate `v2-dynamic-hint` variant on [branch `feat/dynamic-guard-hint`](https://github.com/betayyang/trace-detective/commit/70e8af3ede8c1b6fd01c398a1a4575ce2030cb49) without modifying frozen `v2` or `main`: the loop guard lists untried `*.id` keys actually observed on the trace, drops exhausted keys, and allows a bounded pivot. H4 moved from `0/3` → `3/3` in both shared and isolated runs (`14.2K`–`15.8K` avg input tokens vs `9.6K`–`9.8K`), while core stayed at `33/36` strict (`36/36` lenient, `0` guard trips) and H1 swung to `1/3` with `guardTripped=false` on all 3 repeats (`n=3` noise).
 - **A trace-to-eval loop.** Any production span flagged by the monitor becomes a regression case for `npm run eval:matrix`, so Sentry evidence drives the next version instead of prompt drift.
 - **An MCP server for the OTel tools**, with `@sentry/node`'s MCP monitoring tracing calls across a real transport boundary.
 

@@ -118,19 +118,19 @@
   <h1>Every Tool Returned <span class="green">200 OK</span>.<br/>My Agent Still <span class="red">Guessed 25 Times</span> and Gave Up.</h1>
   <div class="cards">
     <div class="card card-bad">
-      <div class="card-kicker">● Before · TraceDetective-v1 · strict, 36 runs</div>
-      <div class="card-metric">16/36 · 20,737 tok/run</div>
-      <div class="card-sub">first run: 25 blind log calls · 35,717 tokens · Issues: 0</div>
+      <div class="card-kicker">● Before · TraceDetective-v1</div>
+      <div class="card-metric">16/36 (44%) · 20,737 tok/run</div>
+      <div class="card-sub">p50 8.8s · 7.6 tool calls · 220 empty 200 OK calls</div>
     </div>
     <div class="card card-ok">
-      <div class="card-kicker">● After · TraceDetective-v2 · strict, 36 runs</div>
-      <div class="card-metric">33/36 · 5,150 tok/run (−75%)</div>
-      <div class="card-sub">held-out 12/15 · 0 step-cap hits · p50 8.8 s → 5.3 s</div>
+      <div class="card-kicker">● After · TraceDetective-v2</div>
+      <div class="card-metric">33/36 (92%) · 5,150 tok (−75%)</div>
+      <div class="card-sub">p50 5.3s · 2.1 tool calls · live Sentry monitor alert</div>
     </div>
   </div>
   <div class="footer">
-    <span><strong>357 traced runs:</strong> 7 variants × 17 scenarios × 3 repeats · leave-one-out ablation</span>
-    <span>deepseek-v4-flash-0731 · @sentry/node v11.28</span>
+    <span><strong>510 Sentry-traced runs:</strong> 357 matrix (7 variants × 17 scenarios × 3) + 153 isolation</span>
+    <span>deepseek-v4-flash-0731 · @sentry/node v11</span>
   </div>
 </body>
 </html>
