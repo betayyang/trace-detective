@@ -1,18 +1,17 @@
 /**
- * Probe: run the frozen agent variants on OpenTelemetry Demo failures (flagd fault flags).
- * Usage: tsx --import ./src/agent/instrument.ts src/otel-demo/run-probe.ts <flag> <expectedService> <tracesPath> <logsPath> <onMs> [variants] [n]
+ * Run the frozen agent variants on pre-registered OpenTelemetry Demo picks.
+ * Usage: tsx --import ./src/agent/instrument.ts src/otel-demo/run-probe.ts <tracesPath> <logsPath> <picks.json> <out.json> [variants]
  */
+import fs from 'node:fs';
 import { runDiagnosis } from '../agent/detective.js';
 import { SANDBOX_BASE_URL } from '../agent/tools.js';
 import type { AgentVariant } from '../shared/types.js';
 
-const [flag, expected, tracesPath, logsPath, onMsStr, variantsArg = 'v2', nArg = '3'] = process.argv.slice(2);
-const onMs = Number(onMsStr);
+const [tracesPath, logsPath, picksPath, outPath, variantsArg = 'v1,v2'] = process.argv.slice(2);
 const variants = variantsArg.split(',') as AgentVariant[];
-const n = Number(nArg);
 
-/** Probe scoring only: read the service the answer names, without the sandbox-specific service list. */
-function namedService(answer: string): string {
+/** Probe scoring only: the service the answer names, without the sandbox-specific service list. */
+export function namedService(answer: string): string {
   const text = answer.replace(/\*\*|__|`/g, '');
   const m =
     text.match(/suspected root cause service[:\s—–-]+(?:is\s+)?(?:the\s+)?([a-z0-9-]+)/i) ??
@@ -25,26 +24,39 @@ async function main() {
   const imp = await (await fetch(`${SANDBOX_BASE_URL}/api/import-otlp`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tracesPath, logsPath }),
   })).json();
-  console.log('imported', imp);
-  const traces = (await (await fetch(`${SANDBOX_BASE_URL}/api/traces`)).json()) as any;
-  const list: any[] = Array.isArray(traces) ? traces : traces.traces;
-  // Failing user-facing checkouts after the flag went on: root at the edge, at least one error span.
-  const failing = list.filter((t) => t.startTimeMs > onMs && t.errorCount > 0 && /checkout|PlaceOrder/i.test(t.rootSpanName + ' ' + JSON.stringify(t)));
-  console.log('failing candidate traces', failing.length);
-  const picked = failing.slice(0, n);
-  const rows: any[] = [];
-  for (const t of picked) {
+  console.log('imported', JSON.stringify(imp));
+  const picks = JSON.parse(fs.readFileSync(picksPath, 'utf8')) as any[];
+  // Resume: keep rows already written for this picks file.
+  const rows: any[] = fs.existsSync(outPath) ? (JSON.parse(fs.readFileSync(outPath, 'utf8')).rows ?? []) : [];
+  const done = new Set(rows.map((r) => `${r.traceId}:${r.variant}`));
+  for (const p of picks) {
     for (const v of variants) {
-      const prompt = `A customer's checkout failed on the storefront (trace ${t.traceId}). Find the root cause service and explain what happened.`;
-      const r = await runDiagnosis({ sessionId: `otel-demo-${flag}-${t.traceId.slice(0, 8)}`, mode: v === 'v1' ? 'v1' : 'v2', variant: v, message: prompt, traceId: t.traceId, userId: `probe-${v}` });
-      const row = { flag, trace: t.traceId, root: `${t.rootService} ${t.rootSpanName}`, variant: v, named: namedService(r.answer), strict: namedService(r.answer) === expected, lenient: [expected, `${expected}-service`].includes(namedService(r.answer)),
-        inputTokens: r.usage.inputTokens, toolCalls: r.toolCalls.length, empty: r.toolCalls.filter((c: any) => c.resultCount === 0).length,
-        ms: r.durationMs, stepCap: r.maxStepsExceeded, sentryTraceId: r.sentryTraceId, answer: r.answer?.slice(0, 600) };
+      if (done.has(`${p.traceId}:${v}`)) continue;
+      let r: any;
+      for (let attempt = 1; attempt <= 2 && !r; attempt++) {
+        try {
+          r = await runDiagnosis({
+            sessionId: `otel-demo-${p.flag}-${p.traceId.slice(0, 8)}-a${attempt}`, mode: v === 'v1' ? 'v1' : 'v2', variant: v,
+            message: p.prompt, traceId: p.traceId, orderId: p.orderId ?? undefined, userId: `otel-demo-${v}`,
+          });
+        } catch (err) {
+          console.log(JSON.stringify({ flag: p.flag, v, attempt, error: String(err).slice(0, 200) }));
+          if (attempt === 2) {
+            rows.push({ ...p, variant: v, named: 'error', pass: false, error: String(err).slice(0, 300) });
+            fs.writeFileSync(outPath, JSON.stringify({ imp, rows }, null, 2));
+          }
+        }
+      }
+      if (!r) continue;
+      const named = namedService(r.answer);
+      const row = { ...p, variant: v, named, pass: p.accepted.includes(named), inputTokens: r.usage.inputTokens,
+        outputTokens: r.usage.outputTokens, llmCalls: r.llmCalls, toolCalls: r.toolCalls.length,
+        empty: r.toolCalls.filter((c: any) => c.resultCount === 0).length, ms: r.durationMs, stepCap: r.maxStepsExceeded,
+        guard: r.guardTripped, sentryTraceId: r.sentryTraceId, answer: r.answer };
       rows.push(row);
-      console.log(JSON.stringify(row));
+      console.log(JSON.stringify({ flag: p.flag, v, named, pass: row.pass, in: row.inputTokens, tools: row.toolCalls, empty: row.empty }));
+      fs.writeFileSync(outPath, JSON.stringify({ imp, rows }, null, 2));
     }
   }
-  const fs = await import('node:fs');
-  fs.writeFileSync(`/Users/yangyang/otel-demo-probe/probe-${flag}-${Date.now()}.json`, JSON.stringify({ imp, rows }, null, 2));
 }
 main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });

@@ -1,0 +1,185 @@
+[
+  {
+    "flag": "paymentFailure",
+    "class": "A",
+    "traceId": "275bb08d5d51254e8ef71e1ac785ba8e",
+    "orderId": null,
+    "accepted": [
+      "payment"
+    ],
+    "prompt": "A customer's checkout failed on the storefront (trace 275bb08d5d51254e8ef71e1ac785ba8e). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "paymentFailure",
+    "class": "A",
+    "traceId": "e770927b76d36bc44cc71468e2978a7d",
+    "orderId": null,
+    "accepted": [
+      "payment"
+    ],
+    "prompt": "A customer's checkout failed on the storefront (trace e770927b76d36bc44cc71468e2978a7d). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "paymentUnreachable",
+    "class": "A",
+    "traceId": "f8f47d7dcdf71a7ac3e4d84c416acdc7",
+    "orderId": null,
+    "accepted": [
+      "payment"
+    ],
+    "prompt": "A customer's checkout failed on the storefront (trace f8f47d7dcdf71a7ac3e4d84c416acdc7). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "paymentUnreachable",
+    "class": "A",
+    "traceId": "41619de649d44d40408d8acb08f57fe2",
+    "orderId": null,
+    "accepted": [
+      "payment"
+    ],
+    "prompt": "A customer's checkout failed on the storefront (trace 41619de649d44d40408d8acb08f57fe2). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "paymentUnreachable",
+    "class": "A",
+    "traceId": "aef094a7d097d9bd3fdbccbeb0e986e0",
+    "orderId": null,
+    "accepted": [
+      "payment"
+    ],
+    "prompt": "A customer's checkout failed on the storefront (trace aef094a7d097d9bd3fdbccbeb0e986e0). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "adFailure",
+    "class": "A",
+    "traceId": "45cdc3e59491725184bdb919b316077a",
+    "orderId": null,
+    "accepted": [
+      "ad"
+    ],
+    "prompt": "Ads failed to load on a storefront page (trace 45cdc3e59491725184bdb919b316077a). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "adFailure",
+    "class": "A",
+    "traceId": "dd7aa12eb0a29d104d37f5c7b7639155",
+    "orderId": null,
+    "accepted": [
+      "ad"
+    ],
+    "prompt": "Ads failed to load on a storefront page (trace dd7aa12eb0a29d104d37f5c7b7639155). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "adFailure",
+    "class": "A",
+    "traceId": "f2732ac26397d6bac5379904045cbb71",
+    "orderId": null,
+    "accepted": [
+      "ad"
+    ],
+    "prompt": "Ads failed to load on a storefront page (trace f2732ac26397d6bac5379904045cbb71). Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "cartFailure",
+    "class": "A2",
+    "traceId": "d7f44f4f5621087314e5575d9bdfdb7a",
+    "orderId": "7f6630e0-fe09-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "cart",
+      "valkey-cart"
+    ],
+    "prompt": "Order 7f6630e0-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace d7f44f4f5621087314e5575d9bdfdb7a), but the customer says the items are still in their cart. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "cartFailure",
+    "class": "A2",
+    "traceId": "59ad976c8753b19fe024401232c424ba",
+    "orderId": "807dd0be-fe09-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "cart",
+      "valkey-cart"
+    ],
+    "prompt": "Order 807dd0be-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace 59ad976c8753b19fe024401232c424ba), but the customer says the items are still in their cart. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "cartFailure",
+    "class": "A2",
+    "traceId": "6c61dd7a332ac084702bfb4900b4ac12",
+    "orderId": "85180056-fe09-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "cart",
+      "valkey-cart"
+    ],
+    "prompt": "Order 85180056-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace 6c61dd7a332ac084702bfb4900b4ac12), but the customer says the items are still in their cart. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "5f04a09741674d54f01eccf125cef721",
+    "orderId": "f79d08a8-fe09-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order f79d08a8-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace 5f04a09741674d54f01eccf125cef721), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "06067d4da32a5e2d45d79e9a85facce0",
+    "orderId": "007d9fbf-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 007d9fbf-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 06067d4da32a5e2d45d79e9a85facce0), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "e5a0e33e001d500275a95a2fefef626d",
+    "orderId": "01682585-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 01682585-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace e5a0e33e001d500275a95a2fefef626d), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "9eaadb14d90c70e9e55bd8ea24dc7a93",
+    "orderId": "778f9678-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 778f9678-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 9eaadb14d90c70e9e55bd8ea24dc7a93), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "3f548703c70b3726e06d1730bd9a3b8e",
+    "orderId": "82dfa25a-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 82dfa25a-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 3f548703c70b3726e06d1730bd9a3b8e), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "83ae2c7c0e9eb5f9a1e84a112d46991b",
+    "orderId": "8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 83ae2c7c0e9eb5f9a1e84a112d46991b), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "intlShippingSlowdown",
+    "class": "B",
+    "traceId": "4f9853805ed8d623775eab3a87cc114e",
+    "orderId": "0b30a540-fe0b-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "shipping"
+    ],
+    "prompt": "Checkout took 5.2 s for a customer (trace 4f9853805ed8d623775eab3a87cc114e), much slower than usual. Find the root cause service and explain what happened."
+  }
+]
