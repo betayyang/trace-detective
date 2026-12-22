@@ -8,6 +8,7 @@ import {
   triggerScenario,
 } from './scenarios.js';
 import { TraceStore } from './store.js';
+import { importOtlpFiles } from '../otel-demo/import-otlp.js';
 
 const PORT = Number(process.env.SANDBOX_PORT || 4100);
 const store = new TraceStore();
@@ -127,6 +128,16 @@ app.get('/api/logs', (req: Request, res: Response) => {
 app.post('/api/reset', (_req: Request, res: Response) => {
   store.clear();
   res.json({ ok: true });
+});
+
+// Probe only: load OpenTelemetry Demo telemetry exported by the collector file exporter.
+app.post('/api/import-otlp', (req: Request, res: Response) => {
+  const { tracesPath, logsPath, fromMs, toMs } = req.body ?? {};
+  try {
+    res.json(importOtlpFiles(store, String(tracesPath), String(logsPath), { fromMs, toMs }));
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });
 
 app.listen(PORT, () => {
