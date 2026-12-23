@@ -36,7 +36,8 @@ async function main() {
     for (const v of variants) {
       if (done.has(`${p.traceId}:${v}:${rep}`)) continue;
       let r: any;
-      const MAX_ATTEMPTS = 3;
+      // PROBE_MAX_ATTEMPTS=1 for the planned flood run: a retry would cost another million tokens.
+      const MAX_ATTEMPTS = Number(process.env.PROBE_MAX_ATTEMPTS) || 3;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS && !r; attempt++) {
         try {
           r = await runDiagnosis({

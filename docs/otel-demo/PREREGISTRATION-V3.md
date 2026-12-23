@@ -71,6 +71,27 @@ rules carry the result.
 The "minus 1" and "minus 2" margins, the 6 of 9, and the 200,000 and 500,000 thresholds
 are my choices, made before seeing data.
 
+## Amendment (same day, before collection started)
+
+- Gate 5, made decidable. The monitor is scoped to environment `otel-demo-v3-retest` and
+  evaluates per time window, not per run. So the v2 flood run goes last and alone, one
+  attempt, after at least 65 s with no other run. Gate 5 is met if the monitor opened no
+  issue during all other blocks and opens one for the flood run. Positive control before
+  the runs: the monitor's query over the first run's environment returns only trace
+  `b66ad822`.
+- Budget. Between blocks the environment's total input tokens are read from Sentry, since
+  failed attempts leave no token count in the result rows.
+- Sentry arrival. After the first block the number of `invoke_agent` spans in Sentry must
+  equal the number of rows, or the flood run does not start.
+- Premise checks, no model call, reported and never used to re-pick: v2 and v3 summary
+  bytes per pick; fraud-detection's minimum lag on the six Kafka picks (is "two minutes
+  later" / "minutes late" true for that order); whether the slow span on
+  `intlShippingSlowdown` picks is in shipping.
+- Matrix block: default mode, the one the published 357-run matrix used (one sandbox reset
+  per repeat, shared store), Sentry environment `otel-demo-v3-matrix`, output outside
+  `docs/eval-matrix/`.
+- This file's commit time is local only; the branch has not been pushed.
+
 ## Stop rules
 
 - Any run not listed above that uses more than 500,000 input tokens: stop and report.
