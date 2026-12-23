@@ -3,6 +3,7 @@
  * Usage: tsx --import ./src/agent/instrument.ts src/otel-demo/run-probe.ts <tracesPath> <logsPath> <picks.json> <out.json> [variants]
  */
 import fs from 'node:fs';
+import * as Sentry from '@sentry/node';
 import { runDiagnosis } from '../agent/detective.js';
 import { SANDBOX_BASE_URL } from '../agent/tools.js';
 import type { AgentVariant } from '../shared/types.js';
@@ -64,4 +65,5 @@ async function main() {
     }
   }
 }
-main().then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });
+// Flush before exit: without it the last run's spans never reach Sentry (seen on 2026-12-22 and 12-23).
+main().then(() => Sentry.flush(10_000)).then(() => process.exit(0)).catch((e) => { console.error(e); process.exit(1); });

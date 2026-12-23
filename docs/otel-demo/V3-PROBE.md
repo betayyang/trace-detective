@@ -17,7 +17,8 @@ One v2 run on `kafkaQueueProblems` (Sentry trace `b66ad822e9dc496599e0309a0cf9b9
   span, then chat 2 had 363,897. The context was resent on two more calls.
 - The run's status was `ok`. The alert (guard tripped or step cap) did not fire.
 - 11 s later the provider's per-minute token limit kicked in: 12 agent runs failed with
-  HTTP 429 in 17 s.
+  HTTP 429 in 17 s. Sentry holds 11 of them; the runner exited without flushing, so the last
+  one was lost (fixed in `run-probe.ts` after this probe).
 
 ## What v3 changes
 
@@ -97,8 +98,25 @@ What the answers show, beyond the score:
   session and has no time filter, so prompt rule 7 alone did not stop this.
 - Only one of the three `kafkaQueueProblems` answers mentions the 3,001 consumer spans per
   service. The flood from checkout is in the summary but mostly goes unremarked.
-- The 64 KB result cap never fired in these runs. The saving comes from the aggregation.
+- The 64 KB result cap never fired in these runs. On `kafkaQueueProblems` the saving comes
+  from the aggregation (summary 1 MB to 24–44 KB). On `kafkaConsumerDead` the summary size is
+  unchanged; v3 uses fewer tokens there because it makes 4–5 tool calls where v2 made 11–12.
+- The accuracy comes from the lag field and prompt rule 6, not from the cap or the fan-out
+  count. Field and prompt shipped together, so this probe cannot say which of the two did it.
+- With two consumers, both lags printed and a rule that says to suspect the slower one, 6/6
+  is close to the expected outcome of a fix designed on these traces.
+- 9eaadb14: fraud-detection's minimum lag is 8 ms, so one copy of that order was handled on
+  time. The 138 s median describes the 3,000 flood copies. "Minutes late" in the prompt is
+  not established for this pick, like "missing" for `kafkaConsumerDead`.
+- 83ae2c7c: the answer calls accounting's 8–38 s lag normal. That lag is the flood's effect.
 - One run tripped the empty-result guard (three empty log queries) and still answered.
+
+Sentry (environment `otel-demo-v3-probe`): 6 of the 8 runs arrived. The last run of each
+process (83ae2c7c, v3 and v1) was lost to the same missing flush.
+
+Not tested here: v3 with the model on the other 12 picks and on the original matrix
+scenarios (step 1 only shows its summaries barely differ from v2's); a token-based Sentry
+alert; a time filter on `query_service_logs`; field versus prompt.
 
 Limits: in-sample, six single shots, same model. Cost at list price: about $0.16
 (v3 $0.10, the two v1 baselines $0.06).
