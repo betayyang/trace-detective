@@ -233,8 +233,8 @@ test('Held-out scenarios produce the intended structural signals (and nothing mo
   const h2 = await integrity('heldout-linked-ledger-422');
   assert.equal(h2.i.isComplete, true, 'linked consumer = complete primary trace');
   assert.deepEqual(h2.i.brokenAsyncOrderIds, []);
-  assert.equal(h2.i.linkedAsyncConsumers[0]?.consumerService, 'ledger-worker');
-  assert.equal(h2.i.linkedAsyncConsumers[0]?.consumerTraceId, h2.res.secondaryTraceId);
+  assert.equal(h2.i.linkedAsyncConsumers?.[0]?.consumerService, 'ledger-worker');
+  assert.equal(h2.i.linkedAsyncConsumers?.[0]?.consumerTraceId, h2.res.secondaryTraceId);
 
   const h3 = await integrity('heldout-invoice-render-local-work');
   assert.equal(h3.i.gapParentService, 'order-service', 'local work looks like a gap to the heuristic');
@@ -266,4 +266,58 @@ test('inferSuspectedService reads bold / code-formatted structured labels (real 
   );
   assert.equal(inferSuspectedService('- **Suspected root cause service:** `ledger-worker`\n- **Failure mechanism:** HTTP 422'), 'ledger-worker');
   assert.equal(inferSuspectedService('**Suspected root cause service**: __refund-worker__'), 'refund-worker');
+});
+
+test('v3 async audit: linked consumers are counted per service with lag; the default summary is unchanged', () => {
+  const store = new TraceStore();
+  const base = { status: { code: 'OK' as const }, resourceAttributes: {}, events: [] };
+  store.addSpan({ ...base, traceId: 't1', spanId: 'p0', name: 'POST /pay', kind: 'SERVER', serviceName: 'api', startTimeMs: 0, endTimeMs: 30, durationMs: 30, attributes: {} }, false);
+  store.addSpan({ ...base, traceId: 't1', spanId: 'p1', parentSpanId: 'p0', name: 'publish orders', kind: 'PRODUCER', serviceName: 'api', startTimeMs: 5, endTimeMs: 10, durationMs: 5, attributes: { 'messaging.destination.name': 'orders' } }, false);
+  // 300 fast consumer spans and 300 slow ones link back to the same publish span (a queue flood)
+  for (let i = 0; i < 300; i++) {
+    store.addSpan({ ...base, traceId: `fast${i}`, spanId: `f${i}`, name: 'receive orders', kind: 'CONSUMER', serviceName: 'accounting', startTimeMs: 6 + i, endTimeMs: 8 + i, durationMs: 2, attributes: {}, links: [{ traceId: 't1', spanId: 'p1' }] }, false);
+    store.addSpan({ ...base, traceId: `slow${i}`, spanId: `s${i}`, name: 'process orders', kind: 'CONSUMER', serviceName: 'fraud-detection', startTimeMs: 100_005 + i * 1000, endTimeMs: 100_006 + i * 1000, durationMs: 1, attributes: {}, links: [{ traceId: 't1', spanId: 'p1' }] }, false);
+  }
+
+  const v2 = store.getTraceSummary('t1')!;
+  assert.equal(v2.integrity.linkedAsyncConsumers?.length, 600, 'v1/v2 output keeps one entry per consumer span');
+  assert.equal(v2.integrity.asyncConsumers, undefined);
+
+  const v3 = store.getTraceSummary('t1', { fanout: true, lag: true })!;
+  assert.equal(v3.integrity.linkedAsyncConsumers, undefined);
+  assert.deepEqual(v3.integrity.asyncConsumers, [
+    {
+      destination: 'orders',
+      producerService: 'api',
+      producerSpanId: 'p1',
+      consumers: [
+        { service: 'accounting', spanCount: 300, lagMs: { min: 1, median: 150, max: 300 }, sampleTraceIds: ['fast0', 'fast299'] },
+        { service: 'fraud-detection', spanCount: 300, lagMs: { min: 100_000, median: 249_000, max: 399_000 }, sampleTraceIds: ['slow0', 'slow299'] },
+      ],
+    },
+  ]);
+  assert.equal(v3.integrity.isComplete, v2.integrity.isComplete);
+  assert.ok(JSON.stringify(v3).length < JSON.stringify(v2).length / 10, 'aggregate summary is an order of magnitude smaller');
+  assert.equal(store.getTraceSummary('t1', { fanout: true })!.integrity.asyncConsumers![0].consumers[0].lagMs, undefined, 'lag is a separate switch');
+});
+
+test('v3 tool result cap trims the largest array and keeps valid JSON; cap 0 leaves the result untouched', async () => {
+  const { capToolResult, countToolResult } = await import('../agent/tools.js');
+  const result = { count: 500, logs: Array.from({ length: 500 }, (_, i) => ({ id: i, message: 'x'.repeat(200) })) };
+  const untouched = capToolResult(result, 0);
+  assert.equal(untouched.content, JSON.stringify(result));
+  assert.equal(untouched.originalBytes, undefined);
+
+  const capped = capToolResult(result, 8 * 1024);
+  assert.ok(Buffer.byteLength(capped.content, 'utf8') <= 8 * 1024);
+  const parsed = JSON.parse(capped.content);
+  assert.equal(parsed._truncated.total, 500);
+  assert.equal(parsed._truncated.returned, parsed.logs.length);
+  assert.ok(parsed.logs.length > 0 && parsed.logs.length < 500);
+  assert.equal(countToolResult(capped.content), parsed.logs.length, 'empty-result guard still sees a non-empty result');
+  assert.equal(capped.originalBytes, Buffer.byteLength(JSON.stringify(result), 'utf8'));
+
+  const blob = capToolResult({ text: 'y'.repeat(50_000) }, 4096);
+  assert.ok(Buffer.byteLength(blob.content, 'utf8') <= 4096);
+  assert.ok(JSON.parse(blob.content)._truncated);
 });

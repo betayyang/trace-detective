@@ -16,7 +16,7 @@ import * as Sentry from '@sentry/node';
 import { SENTRY_ENABLED } from '../agent/instrument.js';
 import { DEFAULT_BASE_URL, DEFAULT_MODEL, resetSession, runDiagnosis } from '../agent/detective.js';
 import { SANDBOX_BASE_URL } from '../agent/tools.js';
-import { ALL_VARIANTS, isAgentVariant } from '../agent/variants.js';
+import { ALL_VARIANTS, MATRIX_VARIANTS, isAgentVariant } from '../agent/variants.js';
 import type {
   AgentVariant,
   DiagnoseResponse,
@@ -224,7 +224,7 @@ async function main(): Promise<void> {
     options: {
       suite: { type: 'string', default: 'all' },
       repeats: { type: 'string', default: '3' },
-      variants: { type: 'string', default: ALL_VARIANTS.join(',') },
+      variants: { type: 'string', default: MATRIX_VARIANTS.join(',') },
       scenarios: { type: 'string' },
       out: { type: 'string' },
       // Sensitivity check: empty the sandbox before EVERY scenario, so an agent can only see

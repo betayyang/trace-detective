@@ -1,0 +1,194 @@
+[
+ {
+  "flag": "paymentFailure",
+  "trace": "275bb08d",
+  "rawBytes": 101581,
+  "v2Bytes": 18123,
+  "v3Bytes": 18117,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "paymentFailure",
+  "trace": "e770927b",
+  "rawBytes": 208173,
+  "v2Bytes": 36787,
+  "v3Bytes": 36781,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "f8f47d7d",
+  "rawBytes": 102166,
+  "v2Bytes": 18416,
+  "v3Bytes": 18410,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "41619de6",
+  "rawBytes": 196336,
+  "v2Bytes": 34642,
+  "v3Bytes": 34636,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "aef094a7",
+  "rawBytes": 97306,
+  "v2Bytes": 17411,
+  "v3Bytes": 17405,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "45cdc3e5",
+  "rawBytes": 18179,
+  "v2Bytes": 2771,
+  "v3Bytes": 2765,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "dd7aa12e",
+  "rawBytes": 22931,
+  "v2Bytes": 3614,
+  "v3Bytes": 3608,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "f2732ac2",
+  "rawBytes": 18173,
+  "v2Bytes": 2771,
+  "v3Bytes": 2765,
+  "v2Unchanged": true,
+  "async": []
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "d7f44f4f",
+  "rawBytes": 125835,
+  "v2Bytes": 23692,
+  "v3Bytes": 23848,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 8/8/8"
+  ]
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "59ad976c",
+  "rawBytes": 125882,
+  "v2Bytes": 23664,
+  "v3Bytes": 23820,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 3/3/3"
+  ]
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "6c61dd7a",
+  "rawBytes": 242614,
+  "v2Bytes": 44041,
+  "v3Bytes": 44203,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 11/11/11"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "5f04a097",
+  "rawBytes": 126234,
+  "v2Bytes": 23446,
+  "v3Bytes": 23632,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 140977/140977/140977"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "06067d4d",
+  "rawBytes": 126266,
+  "v2Bytes": 23402,
+  "v3Bytes": 23588,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 126092/126092/126092"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "e5a0e33e",
+  "rawBytes": 184674,
+  "v2Bytes": 33545,
+  "v3Bytes": 33731,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 124554/124554/124554"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "9eaadb14",
+  "rawBytes": 131135,
+  "v2Bytes": 1014341,
+  "v3Bytes": 24611,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x3001 lag 0/1769/2765",
+   "fraud-detection x3001 lag 8/138411/138482"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "3f548703",
+  "rawBytes": 243134,
+  "v2Bytes": 1034156,
+  "v3Bytes": 44438,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x3001 lag 7/7435/27132",
+   "fraud-detection x3001 lag 119211/119321/119392"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "83ae2c7c",
+  "rawBytes": 126472,
+  "v2Bytes": 922028,
+  "v3Bytes": 24118,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x3001 lag 8082/14498/38100",
+   "fraud-detection x2461 lag 100336/100382/100417"
+  ]
+ },
+ {
+  "flag": "intlShippingSlowdown",
+  "trace": "4f985380",
+  "rawBytes": 126251,
+  "v2Bytes": 23502,
+  "v3Bytes": 23658,
+  "v2Unchanged": true,
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 9/9/9"
+  ]
+ }
+]

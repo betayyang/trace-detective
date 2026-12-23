@@ -32,6 +32,16 @@ End concisely with:
 - Failure mechanism: <concise error code / dropped span / broken traceparent / healthy>
 - Recommended fix: <1–2 actionable lines>`;
 
+/** v3: the v2 protocol plus two rules for the aggregated async audit. v2's prompt itself is unchanged. */
+const V3_SYSTEM_PROMPT = V2_SYSTEM_PROMPT.replace('TraceDetective v2', 'TraceDetective v3').replace(
+  '\n\nEnd concisely with:',
+  `
+6. integrity.asyncConsumers lists, for every async boundary, each consumer service with spanCount (consumer spans in other traces that link to that one publish span) and lagMs (min/median/max ms from the publish to those consumer spans). A linked consumer is NOT proof that it was healthy. Compare the consumers of the same boundary: one whose lag is far above its siblings (seconds or minutes against milliseconds) was stalled or delayed and is the suspect; confirm with query_service_logs(service=<that consumer>, level="WARN") or level="ERROR". A spanCount far above its usual handful means many messages were published under one context (a queue flood) or redelivered.
+7. Only use evidence close in time to the active trace. Ignore errors logged long before the trace started (for example startup errors).
+
+End concisely with:`,
+);
+
 /** Ablation (v2-no-protocol): same v2 tools and output format, without the branching / early-stop protocol. */
 const GENERIC_SUMMARY_TOOLS_PROMPT = `You are TraceDetective, an on-call microservice incident diagnosis assistant.
 Use the available tools to inspect the OpenTelemetry trace and identify the root cause service.
@@ -320,7 +330,9 @@ export async function runDiagnosis(
     features.traceTool === 'raw'
       ? V1_SYSTEM_PROMPT
       : features.protocolPrompt
-        ? V2_SYSTEM_PROMPT
+        ? features.asyncFanoutSummary
+          ? V3_SYSTEM_PROMPT
+          : V2_SYSTEM_PROMPT
         : GENERIC_SUMMARY_TOOLS_PROMPT;
   const toolDefs = getToolDefinitions(features);
   const model = options?.model || process.env.MODEL_NAME || DEFAULT_MODEL;

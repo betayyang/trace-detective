@@ -33,7 +33,8 @@ async function main() {
     for (const v of variants) {
       if (done.has(`${p.traceId}:${v}`)) continue;
       let r: any;
-      for (let attempt = 1; attempt <= 2 && !r; attempt++) {
+      const MAX_ATTEMPTS = 3;
+      for (let attempt = 1; attempt <= MAX_ATTEMPTS && !r; attempt++) {
         try {
           r = await runDiagnosis({
             sessionId: `otel-demo-${p.flag}-${p.traceId.slice(0, 8)}-a${attempt}`, mode: v === 'v1' ? 'v1' : 'v2', variant: v,
@@ -41,9 +42,12 @@ async function main() {
           });
         } catch (err) {
           console.log(JSON.stringify({ flag: p.flag, v, attempt, error: String(err).slice(0, 200) }));
-          if (attempt === 2) {
+          if (attempt === MAX_ATTEMPTS) {
             rows.push({ ...p, variant: v, named: 'error', pass: false, error: String(err).slice(0, 300) });
             fs.writeFileSync(outPath, JSON.stringify({ imp, rows }, null, 2));
+          } else if (String(err).includes('429')) {
+            // Provider TPM limit: quick retries just fail again (12 runs died in 17 s on 2026-12-22). Wait out the minute.
+            await new Promise((resolve) => setTimeout(resolve, 65_000));
           }
         }
       }
@@ -52,7 +56,8 @@ async function main() {
       const row = { ...p, variant: v, named, pass: p.accepted.includes(named), inputTokens: r.usage.inputTokens,
         outputTokens: r.usage.outputTokens, llmCalls: r.llmCalls, toolCalls: r.toolCalls.length,
         empty: r.toolCalls.filter((c: any) => c.resultCount === 0).length, ms: r.durationMs, stepCap: r.maxStepsExceeded,
-        guard: r.guardTripped, sentryTraceId: r.sentryTraceId, answer: r.answer };
+        guard: r.guardTripped, sentryTraceId: r.sentryTraceId,
+        toolDetail: r.toolCalls.map((c: any) => ({ name: c.name, bytes: c.resultBytes, count: c.resultCount })), answer: r.answer };
       rows.push(row);
       console.log(JSON.stringify({ flag: p.flag, v, named, pass: row.pass, in: row.inputTokens, tools: row.toolCalls, empty: row.empty }));
       fs.writeFileSync(outPath, JSON.stringify({ imp, rows }, null, 2));

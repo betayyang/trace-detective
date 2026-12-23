@@ -11,7 +11,9 @@ export type AgentVariant =
   | 'v2-no-correlation'
   | 'v2-no-protocol'
   | 'v2-no-compaction'
-  | 'v2-no-guard';
+  | 'v2-no-guard'
+  /** post-matrix: v2 + async fan-out / consumer-lag audit + tool result cap (not part of the 357-run matrix) */
+  | 'v3';
 
 export interface AgentFeatures {
   /** raw: get_trace dumps raw OTLP JSON; summary: get_trace_summary + get_span_detail */
@@ -28,6 +30,12 @@ export interface AgentFeatures {
   loopGuard: boolean;
   /** mark the invoke_agent span as error when the step cap is hit */
   stepCapError: boolean;
+  /** v3: report linked async consumers as per-service counts instead of one entry per consumer span */
+  asyncFanoutSummary: boolean;
+  /** v3: add min/median/max lag between a publish span and the consumer spans linked to it */
+  asyncConsumerLag: boolean;
+  /** v3: trim any tool result above this many bytes (0 = no cap) */
+  toolResultCapBytes: number;
 }
 
 export type FailureClass =
@@ -113,9 +121,27 @@ export interface TraceIntegritySummary {
    * Derived purely from span structure — no fault label is read.
    */
   brokenAsyncOrderIds: string[];
-  /** Async boundaries whose consumer lives in another trace but is reachable through a span link. */
-  linkedAsyncConsumers: Array<{ destination: string; consumerTraceId: string; consumerService: string }>;
+  /** Async boundaries whose consumer lives in another trace but is reachable through a span link. Always present for v1/v2. */
+  linkedAsyncConsumers?: Array<{ destination: string; consumerTraceId: string; consumerService: string }>;
+  /** v3 only (replaces linkedAsyncConsumers): one entry per async boundary, consumers grouped by service */
+  asyncConsumers?: AsyncBoundaryConsumers[];
   warnings: string[];
+}
+
+export interface AsyncConsumerStats {
+  service: string;
+  /** consumer spans in other traces that carry a span link to this publish span */
+  spanCount: number;
+  /** ms from the publish span start to the linking consumer span start */
+  lagMs?: { min: number; median: number; max: number };
+  sampleTraceIds: string[];
+}
+
+export interface AsyncBoundaryConsumers {
+  destination: string;
+  producerService: string;
+  producerSpanId: string;
+  consumers: AsyncConsumerStats[];
 }
 
 export interface TraceSummary {
@@ -161,6 +187,8 @@ export interface TraceCompletenessReport {
     /** in-trace: consumer is a descendant in this trace; linked: consumer in another trace via span link; unresolved: neither */
     consumerResolution: 'in-trace' | 'linked' | 'unresolved';
     linkedConsumers?: Array<{ traceId: string; spanId: string; service: string }>;
+    /** only with aggregateAsync: linked consumers grouped by service (replaces linkedConsumers) */
+    consumerStats?: AsyncConsumerStats[];
   }>;
   warnings: string[];
 }

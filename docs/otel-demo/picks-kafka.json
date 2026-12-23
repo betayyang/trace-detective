@@ -1,0 +1,62 @@
+[
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "5f04a09741674d54f01eccf125cef721",
+    "orderId": "f79d08a8-fe09-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order f79d08a8-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace 5f04a09741674d54f01eccf125cef721), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "06067d4da32a5e2d45d79e9a85facce0",
+    "orderId": "007d9fbf-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 007d9fbf-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 06067d4da32a5e2d45d79e9a85facce0), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaConsumerDead",
+    "class": "B",
+    "traceId": "e5a0e33e001d500275a95a2fefef626d",
+    "orderId": "01682585-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 01682585-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace e5a0e33e001d500275a95a2fefef626d), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "9eaadb14d90c70e9e55bd8ea24dc7a93",
+    "orderId": "778f9678-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 778f9678-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 9eaadb14d90c70e9e55bd8ea24dc7a93), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "3f548703c70b3726e06d1730bd9a3b8e",
+    "orderId": "82dfa25a-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 82dfa25a-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 3f548703c70b3726e06d1730bd9a3b8e), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "83ae2c7c0e9eb5f9a1e84a112d46991b",
+    "orderId": "8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 83ae2c7c0e9eb5f9a1e84a112d46991b), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  }
+]

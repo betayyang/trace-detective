@@ -1,0 +1,22 @@
+[
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "3f548703c70b3726e06d1730bd9a3b8e",
+    "orderId": "82dfa25a-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 82dfa25a-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 3f548703c70b3726e06d1730bd9a3b8e), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  },
+  {
+    "flag": "kafkaQueueProblems",
+    "class": "B",
+    "traceId": "83ae2c7c0e9eb5f9a1e84a112d46991b",
+    "orderId": "8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9",
+    "accepted": [
+      "fraud-detection"
+    ],
+    "prompt": "Order 8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 83ae2c7c0e9eb5f9a1e84a112d46991b), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened."
+  }
+]

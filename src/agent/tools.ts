@@ -130,6 +130,47 @@ export function countToolResult(content: string): number | undefined {
   return undefined;
 }
 
+/**
+ * v3: keep a tool result under `capBytes` and still hand the model valid JSON.
+ * The largest top-level array is shortened (so result counts stay meaningful) and a `_truncated`
+ * note says how many items were dropped. capBytes = 0 (v1/v2) returns the result untouched.
+ */
+export function capToolResult(result: unknown, capBytes: number): { content: string; originalBytes?: number } {
+  const content = JSON.stringify(result);
+  const originalBytes = Buffer.byteLength(content, 'utf8');
+  if (!capBytes || originalBytes <= capBytes) return { content };
+  const note = (extra: Record<string, unknown>) => ({
+    originalBytes,
+    capBytes,
+    hint: 'Result was too large and has been trimmed. Narrow the query (service, level, order_id, trace_id) instead of repeating it.',
+    ...extra,
+  });
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const obj = result as Record<string, unknown>;
+    const arrays = Object.entries(obj).filter(([, v]) => Array.isArray(v)) as Array<[string, unknown[]]>;
+    arrays.sort((a, b) => JSON.stringify(b[1]).length - JSON.stringify(a[1]).length);
+    const field = arrays[0]?.[0];
+    if (field) {
+      const items = arrays[0][1];
+      let lo = 0;
+      let hi = items.length;
+      const build = (n: number) =>
+        JSON.stringify({ ...obj, [field]: items.slice(0, n), _truncated: note({ field, returned: n, total: items.length }) });
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (Buffer.byteLength(build(mid), 'utf8') <= capBytes) lo = mid;
+        else hi = mid - 1;
+      }
+      const trimmed = build(lo);
+      if (Buffer.byteLength(trimmed, 'utf8') <= capBytes) return { content: trimmed, originalBytes };
+    }
+  }
+  return {
+    content: JSON.stringify({ _truncated: note({}), preview: content.slice(0, Math.max(0, capBytes - 512)) }),
+    originalBytes,
+  };
+}
+
 async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url);
   const text = await res.text();
@@ -189,7 +230,10 @@ export async function executeAgentTool(params: {
           }
           case 'get_trace_summary': {
             const traceId = String(parsedArgs.trace_id || '');
-            result = await fetchJson(`${baseUrl}/api/traces/${encodeURIComponent(traceId)}/summary`);
+            const audit = params.features.asyncFanoutSummary
+              ? `?asyncAudit=fanout${params.features.asyncConsumerLag ? ',lag' : ''}`
+              : '';
+            result = await fetchJson(`${baseUrl}/api/traces/${encodeURIComponent(traceId)}/summary${audit}`);
             if (!params.features.integrityAudit && result && typeof result === 'object') {
               delete (result as Record<string, unknown>).integrity;
             }
@@ -233,9 +277,14 @@ export async function executeAgentTool(params: {
             throw new Error(`Unknown tool "${params.toolName}"`);
         }
 
-        const content = JSON.stringify(result);
+        const capped = capToolResult(result, params.features.toolResultCapBytes);
+        const content = capped.content;
         const resultBytes = Buffer.byteLength(content, 'utf8');
         span.setAttribute('tool.result_bytes', resultBytes);
+        if (capped.originalBytes !== undefined) {
+          span.setAttribute('tool.result_truncated', true);
+          span.setAttribute('tool.result_original_bytes', capped.originalBytes);
+        }
         const resultCount = countToolResult(content);
         if (resultCount !== undefined) {
           span.setAttribute('tool.result_count', resultCount);

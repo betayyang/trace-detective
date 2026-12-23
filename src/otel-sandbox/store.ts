@@ -1,6 +1,8 @@
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace-base';
 import type {
+  AsyncBoundaryConsumers,
+  AsyncConsumerStats,
   AttributeValue,
   CompactSpan,
   RelatedTraceMatch,
@@ -173,6 +175,37 @@ function buildVerboseSpanNoise(serviceName: string, spanName: string): Record<st
   };
 }
 
+export interface AsyncAuditOptions {
+  fanout?: boolean;
+  lag?: boolean;
+}
+
+/** v3: group the consumer spans that link to one publish span by service (count, optional lag, 2 sample trace ids). */
+function summarizeLinkedConsumers(linking: StoredSpan[], publishStartMs: number, withLag: boolean): AsyncConsumerStats[] {
+  const byService = new Map<string, StoredSpan[]>();
+  for (const l of linking) {
+    const list = byService.get(l.serviceName) ?? [];
+    list.push(l);
+    byService.set(l.serviceName, list);
+  }
+  return Array.from(byService.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([service, spans]) => {
+      const sorted = [...spans].sort((a, b) => a.startTimeMs - b.startTimeMs);
+      // Lag is measured on the span that carries the link, not on the consumer trace's root.
+      const lags = sorted.map((c) => Math.max(0, Math.round(c.startTimeMs - publishStartMs)));
+      const sampleTraceIds = Array.from(new Set([sorted[0].traceId, sorted[sorted.length - 1].traceId]));
+      return {
+        service,
+        spanCount: sorted.length,
+        ...(withLag
+          ? { lagMs: { min: lags[0], median: lags[Math.floor((lags.length - 1) / 2)], max: lags[lags.length - 1] } }
+          : {}),
+        sampleTraceIds,
+      };
+    });
+}
+
 export class TraceStore {
   private readonly traces = new Map<string, StoredSpan[]>();
   private readonly droppedCounts = new Map<string, number>();
@@ -266,7 +299,12 @@ export class TraceStore {
     return result.sort((a, b) => b.startTimeMs - a.startTimeMs);
   }
 
-  getTraceSummary(traceId: string): TraceSummary | null {
+  /**
+   * `asyncAudit` is opt-in (v3). Without it the output is exactly what v1/v2 were evaluated on.
+   *   fanout — linked consumers are reported as per-service counts, not one entry per consumer span
+   *   lag    — adds min/median/max ms between the publish span and its linked consumer spans
+   */
+  getTraceSummary(traceId: string, asyncAudit?: AsyncAuditOptions): TraceSummary | null {
     const spans = this.traces.get(traceId);
     if (!spans || spans.length === 0) return null;
 
@@ -301,7 +339,8 @@ export class TraceStore {
       };
     });
 
-    const completeness = this.inspectTraceCompleteness(traceId);
+    const aggregate = Boolean(asyncAudit?.fanout);
+    const completeness = this.inspectTraceCompleteness(traceId, aggregate ? asyncAudit : undefined);
     const largestGap = completeness?.unexplainedTimeGaps.reduce<UnexplainedGap | undefined>(
       (best, g) => (!best || g.gapDurationMs > best.gapDurationMs ? g : best),
       undefined,
@@ -323,6 +362,15 @@ export class TraceStore {
       })),
     );
 
+    const asyncConsumers: AsyncBoundaryConsumers[] = boundaries
+      .filter((b) => (b.consumerStats?.length ?? 0) > 0)
+      .map((b) => ({
+        destination: b.destination,
+        producerService: b.service,
+        producerSpanId: b.spanId,
+        consumers: b.consumerStats ?? [],
+      }));
+
     return {
       traceId,
       rootService: root.serviceName,
@@ -337,7 +385,7 @@ export class TraceStore {
         unexplainedGapMs: largestGap?.gapDurationMs ?? 0,
         gapParentService: largestGap?.parentService,
         brokenAsyncOrderIds,
-        linkedAsyncConsumers,
+        ...(aggregate ? { asyncConsumers } : { linkedAsyncConsumers }),
         warnings: completeness?.warnings ?? [],
       },
       spans: compactSpans,
@@ -358,7 +406,7 @@ export class TraceStore {
    *   (classic signature of tail-sampling drop on a failing downstream call!)
    * - asyncBoundaries: producer spans where trace context might break downstream
    */
-  inspectTraceCompleteness(traceId: string): TraceCompletenessReport | null {
+  inspectTraceCompleteness(traceId: string, asyncAudit?: AsyncAuditOptions): TraceCompletenessReport | null {
     const spans = this.traces.get(traceId);
     if (!spans || spans.length === 0) return null;
 
@@ -418,9 +466,13 @@ export class TraceStore {
         const destination = typeof dest === 'string' ? dest : s.name;
         const orderId = typeof s.attributes['order.id'] === 'string' ? s.attributes['order.id'] : undefined;
         const messageId = typeof s.attributes[MESSAGE_ID_ATTR] === 'string' ? s.attributes[MESSAGE_ID_ATTR] : undefined;
-        const linkedConsumers = (this.inboundLinks.get(`${s.traceId}:${s.spanId}`) ?? [])
-          .filter((l) => l.traceId !== s.traceId)
-          .map((l) => ({ traceId: l.traceId, spanId: l.spanId, service: l.serviceName }));
+        const linkingSpans = (this.inboundLinks.get(`${s.traceId}:${s.spanId}`) ?? []).filter(
+          (l) => l.traceId !== s.traceId,
+        );
+        const linkedConsumers = linkingSpans.map((l) => ({ traceId: l.traceId, spanId: l.spanId, service: l.serviceName }));
+        const consumerStats = asyncAudit?.fanout
+          ? summarizeLinkedConsumers(linkingSpans, s.startTimeMs, Boolean(asyncAudit.lag))
+          : undefined;
         const consumerResolution: TraceCompletenessReport['asyncBoundaries'][number]['consumerResolution'] =
           hasConsumerDescendant(s.spanId) ? 'in-trace' : linkedConsumers.length > 0 ? 'linked' : 'unresolved';
         asyncBoundaries.push({
@@ -430,7 +482,13 @@ export class TraceStore {
           orderId,
           messageId,
           consumerResolution,
-          ...(linkedConsumers.length > 0 ? { linkedConsumers } : {}),
+          ...(consumerStats
+            ? consumerStats.length > 0
+              ? { consumerStats }
+              : {}
+            : linkedConsumers.length > 0
+              ? { linkedConsumers }
+              : {}),
         });
         if (consumerResolution === 'unresolved') {
           const keys = [
@@ -439,6 +497,16 @@ export class TraceStore {
           ].filter(Boolean);
           warnings.push(
             `Async boundary "${destination}" in ${s.serviceName}: PRODUCER span has no CONSUMER span in this trace and no span link points back to it — the consumer likely started a separate trace without extracting traceparent. Search related traces by a correlation key on the producer (${keys.length > 0 ? keys.join(', ') : 'none recorded'}).`,
+          );
+        } else if (consumerResolution === 'linked' && consumerStats) {
+          warnings.push(
+            `Async boundary "${destination}" in ${s.serviceName}: consumers run in separate traces reached via span links — ${consumerStats
+              .map(
+                (c) =>
+                  `${c.service} x${c.spanCount}` +
+                  (c.lagMs ? ` (lag after publish min/median/max ${c.lagMs.min}/${c.lagMs.median}/${c.lagMs.max} ms)` : ''),
+              )
+              .join(', ')}.`,
           );
         } else if (consumerResolution === 'linked') {
           warnings.push(

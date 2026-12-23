@@ -85,7 +85,12 @@ app.get('/api/traces/:traceId', (req: Request, res: Response) => {
 
 app.get('/api/traces/:traceId/summary', (req: Request, res: Response) => {
   const traceId = String(req.params.traceId);
-  const summary = store.getTraceSummary(traceId);
+  // ?asyncAudit=fanout,lag is opt-in (v3); without it the response is what v1/v2 were evaluated on.
+  const audit = String(req.query.asyncAudit ?? '').split(',');
+  const summary = store.getTraceSummary(
+    traceId,
+    audit.includes('fanout') ? { fanout: true, lag: audit.includes('lag') } : undefined,
+  );
   if (!summary) {
     res.status(404).json({ error: `Trace not found: ${traceId}` });
     return;
