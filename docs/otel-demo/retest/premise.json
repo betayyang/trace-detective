@@ -1,0 +1,387 @@
+[
+ {
+  "flag": "paymentFailure",
+  "trace": "1f2df483",
+  "spans": 66,
+  "totalMs": 39,
+  "rawBytes": 101591,
+  "v2Bytes": 18107,
+  "v3Bytes": 18101,
+  "errorSpans": [
+   "load-generator/POST",
+   "frontend/executing api route (pages) /api/checkout",
+   "frontend/oteldemo.CheckoutService/PlaceOrder",
+   "frontend-proxy/router frontend egress"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 1ms",
+  "slowestNonRoot": "load-generator/user_checkout_single 39ms",
+  "async": []
+ },
+ {
+  "flag": "paymentFailure",
+  "trace": "fb627126",
+  "spans": 66,
+  "totalMs": 76,
+  "rawBytes": 101566,
+  "v2Bytes": 18131,
+  "v3Bytes": 18125,
+  "errorSpans": [
+   "load-generator/POST",
+   "frontend-proxy/router frontend egress",
+   "frontend/executing api route (pages) /api/checkout",
+   "frontend/oteldemo.CheckoutService/PlaceOrder"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 2ms",
+  "slowestNonRoot": "load-generator/user_checkout_single 76ms",
+  "async": []
+ },
+ {
+  "flag": "paymentFailure",
+  "trace": "7d5552ad",
+  "spans": 174,
+  "totalMs": 92,
+  "rawBytes": 261450,
+  "v2Bytes": 46097,
+  "v3Bytes": 46091,
+  "errorSpans": [
+   "load-generator/POST",
+   "frontend/executing api route (pages) /api/checkout",
+   "frontend/oteldemo.CheckoutService/PlaceOrder",
+   "frontend-proxy/router frontend egress"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 1ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 92ms",
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "4bc3bcb0",
+  "spans": 104,
+  "totalMs": 102,
+  "rawBytes": 155493,
+  "v2Bytes": 27696,
+  "v3Bytes": 27690,
+  "errorSpans": [
+   "load-generator/POST",
+   "frontend-proxy/POST",
+   "frontend-proxy/router frontend egress",
+   "frontend/POST /api/checkout"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 1ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 102ms",
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "5e901eaa",
+  "spans": 100,
+  "totalMs": 65,
+  "rawBytes": 150527,
+  "v2Bytes": 26731,
+  "v3Bytes": 26725,
+  "errorSpans": [
+   "load-generator/POST",
+   "frontend-proxy/POST",
+   "frontend-proxy/router frontend egress",
+   "frontend/executing api route (pages) /api/checkout"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 1ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 65ms",
+  "async": []
+ },
+ {
+  "flag": "paymentUnreachable",
+  "trace": "f5b9c698",
+  "spans": 64,
+  "totalMs": 38,
+  "rawBytes": 97268,
+  "v2Bytes": 17393,
+  "v3Bytes": 17387,
+  "errorSpans": [
+   "frontend/executing api route (pages) /api/checkout",
+   "frontend/POST /api/checkout",
+   "frontend/oteldemo.CheckoutService/PlaceOrder",
+   "frontend/POST /api/checkout"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 1ms",
+  "slowestNonRoot": "load-generator/user_checkout_single 38ms",
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "4f8643ab",
+  "spans": 19,
+  "totalMs": 49,
+  "rawBytes": 29300,
+  "v2Bytes": 4800,
+  "v3Bytes": 4794,
+  "errorSpans": [
+   "load-generator/GET",
+   "frontend-proxy/GET",
+   "frontend-proxy/router frontend egress",
+   "frontend/GET /api/data"
+  ],
+  "slowestLeaf": "frontend/GET 1ms",
+  "slowestNonRoot": "load-generator/user_get_ads 49ms",
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "b82c2527",
+  "spans": 10,
+  "totalMs": 18,
+  "rawBytes": 18170,
+  "v2Bytes": 2764,
+  "v3Bytes": 2758,
+  "errorSpans": [
+   "frontend-web/GET",
+   "frontend/GET /api/data",
+   "frontend-proxy/GET",
+   "frontend-proxy/router frontend egress"
+  ],
+  "slowestLeaf": "frontend/prepare route module 0ms",
+  "slowestNonRoot": "frontend-web/GET 18ms",
+  "async": []
+ },
+ {
+  "flag": "adFailure",
+  "trace": "079c988e",
+  "spans": 10,
+  "totalMs": 10,
+  "rawBytes": 18186,
+  "v2Bytes": 2762,
+  "v3Bytes": 2756,
+  "errorSpans": [
+   "frontend-web/GET",
+   "frontend-proxy/GET",
+   "frontend-proxy/router frontend egress",
+   "frontend/GET /api/data"
+  ],
+  "slowestLeaf": "frontend/prepare route module 0ms",
+  "slowestNonRoot": "frontend-web/GET 10ms",
+  "async": []
+ },
+ {
+  "flag": "productCatalogFailure",
+  "trace": "457e1459",
+  "spans": 24,
+  "totalMs": 19,
+  "rawBytes": 43473,
+  "v2Bytes": 7043,
+  "v3Bytes": 7037,
+  "errorSpans": [
+   "frontend-web/GET",
+   "frontend/GET /api/recommendations",
+   "frontend-proxy/GET",
+   "frontend-proxy/router frontend egress"
+  ],
+  "slowestLeaf": "product-catalog/oteldemo.ProductCatalogService/GetProduct 4ms",
+  "slowestNonRoot": "frontend-web/GET 19ms",
+  "async": []
+ },
+ {
+  "flag": "productCatalogFailure",
+  "trace": "8f2aba05",
+  "spans": 24,
+  "totalMs": 26,
+  "rawBytes": 43398,
+  "v2Bytes": 7054,
+  "v3Bytes": 7048,
+  "errorSpans": [
+   "frontend-web/GET",
+   "frontend-proxy/GET",
+   "frontend-proxy/router frontend egress",
+   "frontend/executing api route (pages) /api/recommendations"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 3ms",
+  "slowestNonRoot": "frontend-web/GET 18ms",
+  "async": []
+ },
+ {
+  "flag": "productCatalogFailure",
+  "trace": "229e21ef",
+  "spans": 24,
+  "totalMs": 27,
+  "rawBytes": 43388,
+  "v2Bytes": 7053,
+  "v3Bytes": 7047,
+  "errorSpans": [
+   "frontend-web/GET",
+   "frontend-proxy/GET",
+   "frontend/GET /api/recommendations",
+   "frontend-proxy/router frontend egress"
+  ],
+  "slowestLeaf": "product-catalog/oteldemo.ProductCatalogService/GetProduct 2ms",
+  "slowestNonRoot": "frontend-web/GET 26ms",
+  "async": []
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "a6f53afe",
+  "spans": 162,
+  "totalMs": 160,
+  "rawBytes": 242673,
+  "v2Bytes": 43938,
+  "v3Bytes": 44094,
+  "errorSpans": [
+   "checkout/oteldemo.CartService/EmptyCart",
+   "cart/POST /oteldemo.CartService/EmptyCart"
+  ],
+  "slowestLeaf": "product-catalog/astronomy-db 2ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 160ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 6/6/6"
+  ]
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "911bf7ac",
+  "spans": 162,
+  "totalMs": 171,
+  "rawBytes": 242730,
+  "v2Bytes": 43944,
+  "v3Bytes": 44100,
+  "errorSpans": [
+   "checkout/oteldemo.CartService/EmptyCart",
+   "cart/POST /oteldemo.CartService/EmptyCart"
+  ],
+  "slowestLeaf": "checkout/publish orders 2ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 171ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 7/7/7"
+  ]
+ },
+ {
+  "flag": "cartFailure",
+  "trace": "a0cf58d9",
+  "spans": 162,
+  "totalMs": 192,
+  "rawBytes": 242617,
+  "v2Bytes": 43983,
+  "v3Bytes": 44139,
+  "errorSpans": [
+   "checkout/oteldemo.CartService/EmptyCart",
+   "cart/POST /oteldemo.CartService/EmptyCart"
+  ],
+  "slowestLeaf": "checkout/publish orders 4ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 192ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 6/6/6"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "24cc258d",
+  "spans": 203,
+  "totalMs": 291,
+  "rawBytes": 301384,
+  "v2Bytes": 53951,
+  "v3Bytes": 54137,
+  "errorSpans": [],
+  "slowestLeaf": "product-catalog/astronomy-db 8ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 291ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 137904/137904/137904"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "90a38b23",
+  "spans": 164,
+  "totalMs": 95,
+  "rawBytes": 243014,
+  "v2Bytes": 43686,
+  "v3Bytes": 43872,
+  "errorSpans": [],
+  "slowestLeaf": "product-catalog/astronomy-db 4ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 95ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 137552/137552/137552"
+  ]
+ },
+ {
+  "flag": "kafkaConsumerDead",
+  "trace": "e68d9c79",
+  "spans": 117,
+  "totalMs": 76,
+  "rawBytes": 171964,
+  "v2Bytes": 31285,
+  "v3Bytes": 31465,
+  "errorSpans": [],
+  "slowestLeaf": "checkout/publish orders 2ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 76ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 91728/91728/91728"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "169a59f5",
+  "spans": 86,
+  "totalMs": 515,
+  "rawBytes": 126298,
+  "v2Bytes": 1013631,
+  "v3Bytes": 23905,
+  "errorSpans": [],
+  "slowestLeaf": "checkout/publish orders 234ms",
+  "slowestNonRoot": "load-generator/user_checkout_single 515ms",
+  "async": [
+   "accounting x3001 lag 2/1203/2139",
+   "fraud-detection x3001 lag 90755/90811/90884"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "771cb2b7",
+  "spans": 156,
+  "totalMs": 139,
+  "rawBytes": 230489,
+  "v2Bytes": 1031416,
+  "v3Bytes": 41688,
+  "errorSpans": [],
+  "slowestLeaf": "checkout/publish orders 60ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 139ms",
+  "async": [
+   "accounting x3001 lag 0/814/1546",
+   "fraud-detection x3001 lag 42818/42875/42914"
+  ]
+ },
+ {
+  "flag": "kafkaQueueProblems",
+  "trace": "ede8fffc",
+  "spans": 86,
+  "totalMs": 202,
+  "rawBytes": 126289,
+  "v2Bytes": 1013406,
+  "v3Bytes": 23680,
+  "errorSpans": [],
+  "slowestLeaf": "checkout/publish orders 89ms",
+  "slowestNonRoot": "load-generator/user_checkout_single 202ms",
+  "async": [
+   "accounting x3001 lag 0/1941/3257",
+   "fraud-detection x3001 lag 36787/37048/37084"
+  ]
+ },
+ {
+  "flag": "intlShippingSlowdown",
+  "trace": "dac9e780",
+  "spans": 195,
+  "totalMs": 5370,
+  "rawBytes": 288848,
+  "v2Bytes": 51872,
+  "v3Bytes": 52028,
+  "errorSpans": [],
+  "slowestLeaf": "shipping/POST /ship-order 5011ms",
+  "slowestNonRoot": "load-generator/user_checkout_multi 5370ms",
+  "async": [
+   "accounting x1 lag 0/0/0",
+   "fraud-detection x1 lag 8/8/8"
+  ]
+ }
+]

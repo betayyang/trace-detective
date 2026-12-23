@@ -1,0 +1,44 @@
+{
+  "stackUp": 1797995569099,
+  "paymentFailure": {
+    "variant": "75%",
+    "onMs": 1797995749115,
+    "offMs": 1797995899127
+  },
+  "paymentUnreachable": {
+    "variant": "on",
+    "onMs": 1797995959130,
+    "offMs": 1797996109138
+  },
+  "adFailure": {
+    "variant": "on",
+    "onMs": 1797996169150,
+    "offMs": 1797996319156
+  },
+  "productCatalogFailure": {
+    "variant": "on",
+    "onMs": 1797996379163,
+    "offMs": 1797996529172
+  },
+  "cartFailure": {
+    "variant": "100%",
+    "onMs": 1797996589179,
+    "offMs": 1797996739189
+  },
+  "kafkaConsumerDead": {
+    "variant": "on",
+    "onMs": 1797996799198,
+    "offMs": 1797996949202
+  },
+  "kafkaQueueProblems": {
+    "variant": "3sec",
+    "onMs": 1797997009211,
+    "offMs": 1797997159217
+  },
+  "intlShippingSlowdown": {
+    "variant": "5sec",
+    "onMs": 1797997219224,
+    "offMs": 1797997519231
+  },
+  "end": 1797997699244
+}
