@@ -13,7 +13,10 @@ export type AgentVariant =
   | 'v2-no-compaction'
   | 'v2-no-guard'
   /** post-matrix: v2 + async fan-out / consumer-lag audit + tool result cap (not part of the 357-run matrix) */
-  | 'v3';
+  | 'v3'
+  /** v3 ablations: drop the lag field, or drop prompt rules 6-7 */
+  | 'v3-no-lag'
+  | 'v3-no-rules';
 
 export interface AgentFeatures {
   /** raw: get_trace dumps raw OTLP JSON; summary: get_trace_summary + get_span_detail */
@@ -34,6 +37,8 @@ export interface AgentFeatures {
   asyncFanoutSummary: boolean;
   /** v3: add min/median/max lag between a publish span and the consumer spans linked to it */
   asyncConsumerLag: boolean;
+  /** v3: add prompt rules 6-7 (how to read asyncConsumers; ignore evidence far from the trace in time) */
+  asyncProtocolRules: boolean;
   /** v3: trim any tool result above this many bytes (0 = no cap) */
   toolResultCapBytes: number;
 }

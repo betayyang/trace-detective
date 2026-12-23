@@ -330,7 +330,7 @@ export async function runDiagnosis(
     features.traceTool === 'raw'
       ? V1_SYSTEM_PROMPT
       : features.protocolPrompt
-        ? features.asyncFanoutSummary
+        ? features.asyncProtocolRules
           ? V3_SYSTEM_PROMPT
           : V2_SYSTEM_PROMPT
         : GENERIC_SUMMARY_TOOLS_PROMPT;
