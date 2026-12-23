@@ -67,3 +67,38 @@ The 64 KB cap and the wording of rules 6 and 7 are my choices, not tuned.
 
 Whatever the outcome, n = 6 single shots on in-sample traces: the token numbers are solid,
 the accuracy is a direction only.
+
+## Step 2 result (2026-12-23)
+
+Strict score, input tokens per run. v1 and v2 numbers for the first four traces are from the
+frozen run (`results.json`); the two v1 runs marked * were made today.
+
+| Trace | v1 | v2 | v3 |
+|---|---|---|---|
+| kafkaConsumerDead 5f04a097 | accounting, 252,596 | accounting, 69,448 | **fraud-detection**, 29,430 |
+| kafkaConsumerDead 06067d4d | accounting, 369,670 | accounting, 73,023 | **fraud-detection**, 35,392 |
+| kafkaConsumerDead e5a0e33e | kafka-consumer, 141,945 | accounting, 91,785 | **fraud-detection**, 39,326 |
+| kafkaQueueProblems 9eaadb14 | checkout, 49,644 | accounting, 1,094,292 | **fraud-detection**, 25,208 |
+| kafkaQueueProblems 3f548703 | checkout, 89,568 * | not run (summary 1.03 MB) | **fraud-detection**, 37,582 |
+| kafkaQueueProblems 83ae2c7c | checkout, 48,971 * | not run (summary 0.92 MB) | **fraud-detection**, 39,403 |
+
+- Strict: v1 0/6, v2 0/4, v3 6/6. Lenient (checkout counts for `kafkaQueueProblems`): v1 3/6,
+  v2 0/4, v3 6/6.
+- Token bar met: the largest v3 run used 39,403 input tokens. v3 total: 206,341 in, 5,387 out.
+- Both bars pass. By the rule above, a fresh-data experiment is worth running.
+
+What the answers show, beyond the score:
+
+- All six cite the lag contrast between the two consumers of the same publish span, which is
+  the new audit field.
+- One `kafkaConsumerDead` answer (06067d4d) names the right service with the wrong mechanism:
+  it cites the "sleeping 3000ms" WARN lines, which belong to the `kafkaQueueProblems` window
+  three minutes later. `query_service_logs` returns the last 50 matching lines of the whole
+  session and has no time filter, so prompt rule 7 alone did not stop this.
+- Only one of the three `kafkaQueueProblems` answers mentions the 3,001 consumer spans per
+  service. The flood from checkout is in the summary but mostly goes unremarked.
+- The 64 KB result cap never fired in these runs. The saving comes from the aggregation.
+- One run tripped the empty-result guard (three empty log queries) and still answered.
+
+Limits: in-sample, six single shots, same model. Cost at list price: about $0.16
+(v3 $0.10, the two v1 baselines $0.06).

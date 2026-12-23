@@ -1,0 +1,359 @@
+{
+  "note": "exploratory, in-sample; rules in V3-PROBE.md",
+  "v3": [
+    {
+      "flag": "kafkaConsumerDead",
+      "class": "B",
+      "traceId": "5f04a09741674d54f01eccf125cef721",
+      "orderId": "f79d08a8-fe09-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order f79d08a8-fe09-11f1-8509-fefe86cfe9a9 was placed successfully (trace 5f04a09741674d54f01eccf125cef721), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 29430,
+      "outputTokens": 834,
+      "llmCalls": 4,
+      "toolCalls": 4,
+      "empty": 2,
+      "ms": 8908,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "2ff99f1fdf264343b86ce274bb1b1fb3",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 23634,
+          "count": 86
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "get_trace_summary",
+          "bytes": 2193,
+          "count": 6
+        }
+      ],
+      "answer": "The fraud-detection consumer trace is complete and healthy (no errors, no gaps). The key finding is the **lag**: fraud-detection consumed the order message **140,977ms (~141 seconds) after** checkout published it, while its sibling consumer accounting consumed it in **0ms**.\n\nThe fraud-detection consumer itself processed the message fine once it received it (67ms, no errors). The problem is that the message sat in the Kafka `orders` queue for ~141 seconds before fraud-detection picked it up. This is a **consumer stall / delayed consumption** \u2014 the fraud-detection consumer was not actively polling the queue at publish time, causing the post-order fraud check to be severely delayed (and effectively \"missing\" from the user's perspective of timely downstream processing).\n\nThe trace integrity is complete (no dropped spans, no broken traceparent), so this is not a dropped-span issue. The root cause is the fraud-detection consumer's delayed consumption of the published order message.\n\n---\n\n- **Suspected root cause service:** `fraud-detection`\n- **Failure mechanism:** Kafka consumer stall \u2014 the `orders` message published by `checkout` was consumed by `fraud-detection` with ~141s lag (140,977ms) vs. sibling consumer `accounting` at 0ms. The consumer trace itself is healthy (no errors, complete), so the delay is a stalled/idle consumer that wasn't polling the queue at publish time, leaving post-order fraud processing effectively missing/delayed.\n- **Recommended fix:** Investigate why the `fraud-detection` consumer group stalled (e.g., consumer paused, rebalance, backpressure, or down worker) and add alerting on consumer lag for the `orders` topic; ensure the consumer is actively polling so post-order processing happens promptly."
+    },
+    {
+      "flag": "kafkaConsumerDead",
+      "class": "B",
+      "traceId": "06067d4da32a5e2d45d79e9a85facce0",
+      "orderId": "007d9fbf-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 007d9fbf-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 06067d4da32a5e2d45d79e9a85facce0), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 35392,
+      "outputTokens": 993,
+      "llmCalls": 4,
+      "toolCalls": 5,
+      "empty": 2,
+      "ms": 9351,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "a582d8dbca4f40d9984e5df55f2ae330",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 23590,
+          "count": 86
+        },
+        {
+          "name": "get_trace_summary",
+          "bytes": 2193,
+          "count": 6
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 17800,
+          "count": 43
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        }
+      ],
+      "answer": "The evidence is clear. The fraud-detection consumer is deliberately stalling every message with a 3000ms sleep before handling each record. This is a queue backlog \u2014 the consumer is processing records one at a time with a 3-second artificial delay per record, causing the order to lag ~126 seconds behind the publish.\n\nThe accounting consumer (sibling on the same \"orders\" topic) processed at 0ms lag, confirming the issue is specific to the fraud-detection consumer's processing behavior, not the producer or the topic.\n\nThe order was eventually processed (the fraud-detection trace shows 5 \"process orders\" spans), but with a massive ~126s delay. This is the \"missing downstream post-order processing\" \u2014 it's not missing, it's severely delayed/stalled.\n\n## Diagnosis\n\n- **Suspected root cause service:** `fraud-detection`\n- **Failure mechanism:** Stalled Kafka consumer. The `fraud-detection` consumer logs `\"Consumer processing delayed: sleeping 3000ms before handling record\"` for every record on the `orders` topic (offsets 48\u219290). Each message incurs a 3-second artificial sleep, so the order published at offset ~48 was only consumed ~126 seconds later (lag 126092ms), versus its sibling `accounting` consumer which processed at 0ms lag. The order's post-order fraud processing was effectively missing/delayed by ~2 minutes, not dropped \u2014 the traceparent was intact and the consumer eventually processed it.\n- **Recommended fix:** Remove the artificial 3000ms sleep in the `fraud-detection` consumer's record-handling path (likely a debug/throttle left in code). If the delay is intentional backpressure, replace it with proper consumer-group rebalancing / batch processing so it doesn't stall each record by 3s and fall far behind the `orders` topic.\n\nThe order itself was placed successfully (checkout \u2192 payment \u2192 shipping \u2192 email all completed with 200s); the only anomaly is the severely delayed fraud-detection consumer."
+    },
+    {
+      "flag": "kafkaConsumerDead",
+      "class": "B",
+      "traceId": "e5a0e33e001d500275a95a2fefef626d",
+      "orderId": "01682585-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 01682585-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace e5a0e33e001d500275a95a2fefef626d), but downstream post-order processing for it appears to be missing. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 39326,
+      "outputTokens": 885,
+      "llmCalls": 4,
+      "toolCalls": 5,
+      "empty": 3,
+      "ms": 8813,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "81375693c9264282b567dca2520f50f3",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 33733,
+          "count": 125
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "get_trace_summary",
+          "bytes": 2193,
+          "count": 6
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        }
+      ],
+      "answer": "The fraud-detection orphan trace shows it did eventually process the order (receive + process spans), but it consumed the message with a **124554 ms (~2 minutes) lag** after checkout published it. The accounting consumer processed the same order boundary immediately (0 ms lag). This is the classic stalled-consumer signature.\n\nThe fraud-detection consumer was stalled/delayed by ~2 minutes before consuming the order message from the Kafka \"orders\" topic. No ERROR/WARN logs were emitted \u2014 it wasn't a crash, just a severe processing delay/stall in the consumer. This is why downstream post-order processing (fraud check) appeared \"missing\" relative to the successful order placement.\n\n---\n\n- **Suspected root cause service:** `fraud-detection`\n- **Failure mechanism:** Kafka consumer stall \u2014 the `fraud-detection` consumer consumed the order message from the `orders` topic with ~124,554 ms (~2 min) lag after checkout published it, while its sibling consumer `accounting` processed the same boundary in 0 ms. No error was thrown (0 ERROR/WARN logs); the consumer was simply stalled/delayed, so post-order fraud processing appeared missing.\n- **Recommended fix:** Investigate the `fraud-detection` consumer's processing loop for blocking/starvation (e.g., a stuck batch, backpressure, or a slow downstream dependency). Add consumer lag monitoring/alerting on the `orders` topic and consider increasing consumer concurrency or adding a processing timeout so a stalled consumer can't silently delay post-order processing by minutes."
+    },
+    {
+      "flag": "kafkaQueueProblems",
+      "class": "B",
+      "traceId": "9eaadb14d90c70e9e55bd8ea24dc7a93",
+      "orderId": "778f9678-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 778f9678-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 9eaadb14d90c70e9e55bd8ea24dc7a93), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 25208,
+      "outputTokens": 698,
+      "llmCalls": 3,
+      "toolCalls": 3,
+      "empty": 1,
+      "ms": 7121,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "1f4a0d225c33493cb1a030a0d50b9434",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 24613,
+          "count": 90
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 17800,
+          "count": 43
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        }
+      ],
+      "answer": "The evidence is conclusive. The `fraud-detection` consumer is deliberately sleeping 3000ms before handling each record on the `orders` topic, causing a massive backlog.\n\n## Diagnosis\n\nThe order was placed successfully (trace complete, 0 errors, 247ms total). The problem is entirely in the **async post-order processing** on the `orders` Kafka topic.\n\n**Sibling comparison on the same async boundary:**\n- **accounting** consumer: lag median **1.8s** (max 2.8s) \u2014 healthy\n- **fraud-detection** consumer: lag median **138.4s** (~2.3 min), max 138.5s \u2014 severely stalled\n\nThe `fraud-detection` logs confirm the mechanism: it logs `\"Consumer processing delayed: sleeping 3000ms before handling record\"` for **every single record** (offsets 48\u219290, continuously). This 3-second artificial sleep per message is throttling throughput, so the consumer falls ~2.3 minutes behind the publish time. The trace integrity is complete (no dropped spans, no broken traceparent) \u2014 this is a pure consumer-side latency issue, not a connectivity or instrumentation problem.\n\n---\n\n- **Suspected root cause service:** `fraud-detection`\n- **Failure mechanism:** Consumer on `orders` topic sleeps 3000ms before handling each record, throttling throughput and causing ~138s (2.3 min) lag vs. the healthy `accounting` sibling consumer (~1.8s lag). No errors, no dropped spans \u2014 a deliberate/accidental processing delay in the consumer loop.\n- **Recommended fix:** Remove the artificial 3s sleep in the `fraud-detection` consumer's record-handling path (likely a debug/backoff throttle left in production), and/or increase consumer concurrency/partition assignment so it can keep up with the `orders` topic."
+    },
+    {
+      "flag": "kafkaQueueProblems",
+      "class": "B",
+      "traceId": "3f548703c70b3726e06d1730bd9a3b8e",
+      "orderId": "82dfa25a-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 82dfa25a-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 3f548703c70b3726e06d1730bd9a3b8e), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 37582,
+      "outputTokens": 711,
+      "llmCalls": 3,
+      "toolCalls": 3,
+      "empty": 1,
+      "ms": 6881,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "4f89be099f324f6eab5bfc35f7e30db4",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 44440,
+          "count": 164
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 17800,
+          "count": 43
+        }
+      ],
+      "answer": "The evidence is conclusive. The `fraud-detection` consumer is deliberately sleeping 3000ms before handling each record on the `orders` topic, causing it to fall ~119 seconds (2 minutes) behind, while the sibling `accounting` consumer processes the same messages in milliseconds.\n\n## Diagnosis\n\nThe order was placed successfully (trace `3f548703...`), and `checkout` published the order to the Kafka `orders` topic. Two consumers consume that topic:\n\n- **accounting** \u2014 lag 7/7435/27132 ms (normal, near-real-time)\n- **fraud-detection** \u2014 lag **119211/119321/119392 ms** (~2 minutes behind)\n\nThe `fraud-detection` consumer logs show it is **intentionally sleeping 3000ms before handling every record** on the `orders` topic (offsets 48\u219290, continuously). This artificial per-record delay throttles its throughput to ~1 message per 3 seconds, so it accumulates a growing backlog and processes this order's post-order fraud check ~2 minutes late. The `checkout` producer and the `accounting` consumer are healthy \u2014 this is purely a stalled consumer in `fraud-detection`.\n\n---\n\n- **Suspected root cause service:** `fraud-detection`\n- **Failure mechanism:** Kafka consumer on `orders` topic deliberately sleeps 3000ms per record (WARN logs), throttling throughput to ~1 msg/3s and accumulating a ~119s backlog \u2014 while sibling consumer `accounting` processes the same messages in milliseconds.\n- **Recommended fix:** Remove the artificial `sleep(3000ms)` delay in the `fraud-detection` consumer's record handler (likely a debug/throttle flag left enabled); if the delay is intentional backpressure, increase consumer parallelism/partitions or move to a batch-processing model so post-order fraud checks run in near-real-time."
+    },
+    {
+      "flag": "kafkaQueueProblems",
+      "class": "B",
+      "traceId": "83ae2c7c0e9eb5f9a1e84a112d46991b",
+      "orderId": "8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 83ae2c7c0e9eb5f9a1e84a112d46991b), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened.",
+      "variant": "v3",
+      "named": "fraud-detection",
+      "pass": true,
+      "inputTokens": 39403,
+      "outputTokens": 1266,
+      "llmCalls": 5,
+      "toolCalls": 7,
+      "empty": 3,
+      "ms": 11428,
+      "stepCap": false,
+      "guard": true,
+      "sentryTraceId": "f254d345b8204df2b65599bb49150a6b",
+      "toolDetail": [
+        {
+          "name": "get_trace_summary",
+          "bytes": 24120,
+          "count": 86
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21,
+          "count": 0
+        },
+        {
+          "name": "get_trace_summary",
+          "bytes": 197
+        },
+        {
+          "name": "find_related_traces",
+          "bytes": 197
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 197
+        }
+      ],
+      "answer": "I have enough evidence from the trace summary to make a determination. Let me analyze what I have.\n\nThe integrity audit clearly shows the async boundary \"orders\" (checkout \u2192 kafka) with two consumers:\n\n- **accounting**: spanCount 3001, lag min/median/max = **8082 / 14498 / 38100 ms** (~8-38s)\n- **fraud-detection**: spanCount 2461, lag min/median/max = **100336 / 100382 / 100417 ms** (~100s)\n\nThe fraud-detection consumer is running **~100 seconds behind** the publish, while accounting is only ~14 seconds behind. This is a massive discrepancy \u2014 fraud-detection is stalled/delayed by roughly 85+ seconds compared to its sibling consumer on the same boundary. This is the classic signature of a stalled consumer.\n\nThe `publish orders` span itself also shows a 5909ms unexplained gap (the producer took 5.9s to complete the publish), but the dominant issue is the fraud-detection consumer lag.\n\n## Diagnosis\n\n**Suspected root cause service:** `fraud-detection`\n\n**Failure mechanism:** The `checkout` service published the order to the Kafka `orders` topic successfully (span `publish orders`, producer span `f65a7e73a18deb1b`). Two consumers consume from this boundary. The `accounting` consumer picked up the message with a normal lag of ~8-38s (median ~14s). However, the `fraud-detection` consumer lagged **~100 seconds** (min/median/max 100336/100382/100417 ms) \u2014 roughly 85+ seconds behind its sibling consumer on the same topic. This indicates the fraud-detection consumer was stalled or severely delayed in processing the message, causing downstream post-order processing (fraud checks) to run minutes late. No ERROR/WARN logs were found for fraud-detection, suggesting the delay is a stall/backlog (e.g., consumer group rebalance, blocked worker, or processing backlog) rather than a thrown exception.\n\n**Recommended fix:** Investigate the `fraud-detection` consumer's processing pipeline for stalls/backlogs (consumer group lag, blocked workers, or slow downstream dependency). Add consumer-lag monitoring/alerting on the `orders` topic for `fraud-detection` so a ~100s lag is surfaced immediately, and consider scaling the consumer or fixing the blocking dependency that delays message consumption."
+    }
+  ],
+  "v1_baseline_missing_two": [
+    {
+      "flag": "kafkaQueueProblems",
+      "class": "B",
+      "traceId": "3f548703c70b3726e06d1730bd9a3b8e",
+      "orderId": "82dfa25a-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 82dfa25a-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 3f548703c70b3726e06d1730bd9a3b8e), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened.",
+      "variant": "v1",
+      "named": "checkout",
+      "pass": false,
+      "inputTokens": 89568,
+      "outputTokens": 662,
+      "llmCalls": 2,
+      "toolCalls": 2,
+      "empty": 0,
+      "ms": 5992,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "cb18366a1b844d8c99597187b4ff339d",
+      "toolDetail": [
+        {
+          "name": "get_trace",
+          "bytes": 243205,
+          "count": 164
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 21261,
+          "count": 50
+        }
+      ],
+      "answer": "I have enough information to diagnose this issue. Let me analyze the trace.\n\n## Diagnosis\n\n**Root cause service: `checkout` service**\n\n### What happened\n\nThe order was placed successfully, but the **post-order processing (publishing the order to Kafka)** was severely delayed. Here's the timeline:\n\n1. **Order placement completed quickly** \u2014 The `checkout` service's `PlaceOrder` span shows the order was placed at ~1797945652694 (log: \"Order placed ... in 377 ms\"). Payment, shipping, cart empty, and email confirmation all completed normally within a few hundred milliseconds.\n\n2. **The Kafka publish was delayed by ~1.2 seconds** \u2014 The `publish orders` PRODUCER span (`5b497d858818158a`) started at `1797945652775.773` but did **not complete until `1797945653965.166`** \u2014 a duration of **1189 ms** (vs. the actual Kafka producer work of only 15 ms).\n\n3. **The culprit is a feature flag** \u2014 In the `checkout` service's `PlaceOrder` span, there's a feature flag evaluation event:\n   ```\n   feature_flag.key: \"kafkaQueueProblems\"\n   feature_flag.result.value: 3000\n   feature_flag.result.variant: \"3sec\"\n   feature_flag.result.reason: \"cached\"\n   ```\n\n4. **Overload simulation** \u2014 The checkout log at `1797945653956` confirms:\n   ```\n   WARN: \"Started goroutines to send extra Kafka messages for overload simulation\"\n   ... demo.kafka.producer.simulated_messages: 3000\n   ```\n\n### Explanation\n\nThe `kafkaQueueProblems` feature flag was **enabled** (variant `3sec`, value `3000`), which caused the `checkout` service to simulate a Kafka queue overload by spawning goroutines to send **3000 extra Kafka messages** to the `orders` topic. This artificially delayed the actual order publish from ~15 ms to ~1189 ms, and the downstream post-order processing (Kafka consumers) is consequently running minutes late because the queue is backed up with simulated messages.\n\n### Confidence\n\n**High** \u2014 The feature flag evaluation (`kafkaQueueProblems` = `3sec`/`3000`), the explicit WARN log about overload simulation, and the 1189 ms producer span (vs. 15 ms actual work) all point directly to the `checkout` service artificially delaying the Kafka publish."
+    },
+    {
+      "flag": "kafkaQueueProblems",
+      "class": "B",
+      "traceId": "83ae2c7c0e9eb5f9a1e84a112d46991b",
+      "orderId": "8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9",
+      "accepted": [
+        "fraud-detection"
+      ],
+      "prompt": "Order 8cbc58b2-fe0a-11f1-8509-fefe86cfe9a9 was placed successfully (trace 83ae2c7c0e9eb5f9a1e84a112d46991b), but downstream post-order processing for it is running minutes late. Find the root cause service and explain what happened.",
+      "variant": "v1",
+      "named": "checkout",
+      "pass": false,
+      "inputTokens": 48971,
+      "outputTokens": 706,
+      "llmCalls": 2,
+      "toolCalls": 2,
+      "empty": 0,
+      "ms": 4776,
+      "stepCap": false,
+      "guard": false,
+      "sentryTraceId": "f248dff6a42f4b969ea4ddbb08f982b8",
+      "toolDetail": [
+        {
+          "name": "get_trace",
+          "bytes": 126542,
+          "count": 86
+        },
+        {
+          "name": "query_service_logs",
+          "bytes": 15008,
+          "count": 35
+        }
+      ],
+      "answer": "I have enough information to diagnose this. Let me analyze the trace carefully.\n\n## Root Cause Diagnosis\n\n**Root cause service: `checkout` service** (specifically its Kafka producer / `publish orders` step).\n\n### What happened\n\nThe order itself was placed successfully, but the **post-order processing** (publishing the order to the Kafka `orders` topic for downstream consumers) was severely delayed.\n\nLooking at the trace timeline:\n\n1. **Order placed** at ~`1797945671555` (checkout log: \"Order placed ... in 2621 ms\").\n2. **Publishing to Kafka** (`publish orders` span, spanId `f65a7e73a18deb1b`) started at `1797945671831` and **did not complete until `1797945677740`** \u2014 a duration of **~5909 ms (~5.9 seconds)**.\n3. The checkout service logged a **WARN**: *\"Started goroutines to send extra Kafka messages for overload simulation\"* with `demo.kafka.producer.simulated_messages: 3000`.\n\n### The key evidence\n\nThe checkout service evaluated the feature flag **`kafkaQueueProblems`** which returned value **`3000`** (variant `\"3sec\"`). This flag triggered the checkout service to **simulate Kafka overload** by spawning goroutines to send 3000 extra Kafka messages. This artificially flooded the Kafka `orders` topic, causing the actual order publish to be delayed by ~5.9 seconds (and the overall checkout request to take ~12.4 seconds instead of the normal ~2.6 seconds).\n\n### Supporting details\n\n- The `publish orders` PRODUCER span took **5909 ms** (vs. the normal ~1-2s), with `messaging.kafka.producer.duration_ms: 1010` and `messaging.kafka.producer.success: true`.\n- The checkout log confirms: *\"Published order ... to Kafka topic orders in 1392 ms\"* \u2014 but this was after the overload simulation goroutines were started.\n- The downstream `frontend` `GetProduct` call to `product-catalog` also took 2055ms, but that's a secondary effect of the overall checkout delay, not the root cause.\n\n### Confidence\n\n**High confidence.** The `kafkaQueueProblems` feature flag (value `3000`, \"3sec\" variant) directly caused the checkout service to inject 3000 simulated Kafka messages, flooding the `orders` topic and delaying the legitimate order publish by ~5.9 seconds. The root cause is the **checkout service's Kafka producer overload simulation** triggered by the `kafkaQueueProblems` flag."
+    }
+  ]
+}
