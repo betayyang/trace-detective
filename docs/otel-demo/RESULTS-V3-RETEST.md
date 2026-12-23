@@ -42,8 +42,10 @@ before the amendment (04:03Z and 05:29Z).
   One run per pick for each ablation.
 - `v3-no-lag` keeps the prompt rule that tells the model to read the lag field, so that row is "v3 with the
   field missing and the prompt unchanged", not the isolated contribution of the field.
-- The tool-result cap (64 KB) did not fire in any v3 run. The size drop comes from aggregating the 6,002 linked
-  consumers into one line per service.
+- The tool-result cap (64 KB) fired once in the 50 v3 and ablation runs, and not on a Kafka pick: a
+  `query_service_logs` call on adFailure 4f8643ab returned 30 of 50 log records (64,523 bytes; v2's same call
+  returned 107,191 bytes, and that v2 run used 171,382 input tokens against v3's 37,042). On the Kafka picks the
+  size drop comes from aggregating the 6,002 linked consumers into one line per service, not from the cap.
 - v2 on kafkaConsumerDead: accounting x7, unparsed x1, fraud-detection x1. It names the consumer that worked.
 - paymentUnreachable: v2 named checkout twice. The pre-registration counts payment only. v3 has nothing aimed
   at this flag, three runs each; I do not read 3/3 vs 1/3 as a v3 effect.
@@ -60,7 +62,13 @@ before the amendment (04:03Z and 05:29Z).
   which belongs to the kafkaQueueProblems window, not to this fault (text search, not hand-graded).
   `query_service_logs` has no time filter; this was listed as known before the run. The service named is
   right; the mechanism given is often not the one that was injected.
-- Guard trips: v3 1 of 36 runs, v2 4 of 28 plus 1 step-cap hit, ablations 4 of 14.
+- Guard trips: v3 1 of 36 runs; v2 5 of 28 (one of them the flood run) plus 1 step-cap hit; ablations 4 of 14;
+  v1 0 of 22.
+- The kafkaConsumerDead prompt is not the first probe's. It was reworded before this session ("appears to be
+  missing" became "only happened about two minutes later", see the pre-registration). v2 and v3 got the same
+  prompt here, so they compare with each other, not with the first probe's kafkaConsumerDead rows.
+- The demo's own logs name the injected fault flag in places. v1 quoted a flag name or "feature flag" in 17 of
+  22 answers. No v3 answer on a Kafka pick did (text search); 4 v3 answers on other flags did.
 - One session, one model, one day.
 
 ## The v2 flood run (deliberate, once)
