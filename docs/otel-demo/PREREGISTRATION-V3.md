@@ -104,3 +104,30 @@ Sentry trace id (environment `otel-demo-v3-retest`). Gates are reported met or n
 they come out. Known and unchanged in v3: `query_service_logs` has no time filter, so an
 answer can cite a log line from another fault window; such answers are counted by the
 service they name and listed.
+
+## Amendment 2 (2026-12-23, after the halt)
+
+Written after seeing: the matrix block (v2 44/51, v3 45/51), block 1 (v3 22/22) and 17 v1
+rows. No v2 row, no repeat and no ablation existed when this was written. The halt is
+described in `retest/HALT-2026-12-23.md`.
+
+Decision by the repository owner: run every block that has not run, including the five
+v1 picks that are left. What changes:
+
+- Order: (1) v2 main, v3 repeats, v2 repeats, ablations; (2) the v2 flood run; (3) the
+  five v1 picks. The gate blocks go first so a provider stall after a large run cannot
+  touch them. This replaces "the flood run goes last".
+- v1 on class B picks is now a listed exception to the 500,000-token stop rule. The rule
+  still applies to every v2 (except the flood run), v3 and ablation run, and is now
+  checked by the script after each block instead of by hand.
+- Token cap raised from 9 million to 12 million input tokens, counted over both Sentry
+  environments (retest and matrix). 4,037,987 were used when this was written. If the cap
+  is reached, the v1 picks still missing stay missing and are reported as such.
+- Gate 5 as amended before could not be met: the monitor fired twice on v1. It is now:
+  the monitor opens no issue during step (1), and opens one after the flood run. The two
+  v1 firings are reported as unplanned.
+- v1 picks run one per process, at least 5 minutes apart, to stay under the provider's
+  per-minute limit. No change to the agent, prompts, tools or scoring.
+- v1 is reported two ways: strict as registered, and by service with name forms
+  normalised (`payment-service`, `frauddetection`, `cart-service`), the second marked
+  post hoc. No gate uses v1.
