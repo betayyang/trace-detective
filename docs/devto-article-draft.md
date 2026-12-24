@@ -11,6 +11,8 @@ My OpenTelemetry diagnosis agent fired **25 consecutive `query_service_logs` cal
 
 That was the first run, on Dec 20. The first version of this post fixed the agent and reported 6/12 → 12/12 from a single run. A single run proves very little, so I re-ran everything: **7 agent variants × 17 scenarios × 3 repeats (357 runs)**, plus a **153-run** store-isolation check. All 510 runs are traced in Sentry. Some numbers got smaller. They are much harder to argue with.
 
+*Update (Dec 24):* then I ran the frozen agent on faults I didn't write: the fault flags built into the OpenTelemetry Demo. Where the request trace looks clean, v2 did no better than v1 (0/4 each), and one v2 run burned **1,094,292 input tokens** because its own summary tool returned 1 MB. One more `200 OK`. [Section 9](#9-faults-i-didnt-write-the-opentelemetry-demo) has the trace, the fix, and a retest on fresh data under rules committed before the data existed.
+
 ## TL;DR
 
 **What you'd expect from an entry in this track is all here, with numbers:**
@@ -27,6 +29,7 @@ That was the first run, on Dec 20. The first version of this post fixed the agen
 3. **Every fix is knocked out in turn.** A leave-one-out ablation removes each of v2's five changes, one at a time. Two of the five don't measurably move accuracy.
 4. **"Empty but OK" is measured as a failure signal.** Runs with 3+ empty tool results failed **62%** of the time, against **4%** for runs with none, and that signal catches **64%** of all wrong answers (disputed HMAC scenario excluded).
 5. **The losses are published too.** On held-out scenario H4, v2 scores 0/3 in both runs. On the three held-out scenarios that are truly independent, v1 and v2 are level (9/9 each; 8/9 vs 9/9 in the isolation check). Both are explained below.
+6. **It was tested on someone else's faults, and failed first.** On the OpenTelemetry Demo's own fault flags, v2 went 0/4 on the two Kafka faults, and its audit tool caused the 1.09M-token run. A fix (`v3`) then went 18/18 on those two faults in a fresh session, against 1/10 for v2, with the pass rules committed before collection. The fix was designed after the failure, so this shows it works on those faults, not that it generalizes (section 9).
 
 ---
 
@@ -91,6 +94,8 @@ npm run eval:matrix -- --suite all --repeats 3 --variants v1,v2,v2-no-correlatio
 ```
 
 Every matrix run writes `summary.md` and `results.json` to `docs/eval-matrix/<timestamp>/`. Both runs quoted here are committed.
+
+Section 9 is the one part that needs Docker, because it replays telemetry from the OpenTelemetry Demo. Its importer, `v3`, scripts, pre-registrations and results are on [branch `otel-demo-v3`](https://github.com/betayyang/trace-detective/tree/otel-demo-v3/docs/otel-demo). `main` is untouched, and on the branch `v1` and `v2` behave as before.
 
 ## How I Traced My Agent with Sentry
 
@@ -219,6 +224,8 @@ Shared store, strict scoring, 3 repeats per cell:
 
 On the independent probes, v2 doesn't overfit, but it doesn't beat v1 either. In the shared run, its whole held-out lead comes from H2, a scenario designed alongside the detector. The honest claim is "v2 didn't break the independent probes", not "v2 generalizes better".
 
+*Update (Dec 24): section 9 puts that claim to an outside test.*
+
 ### 6. Where v2 loses: H4
 
 H4's consumer trace carries only `messaging.message.id`: no `order.id` and no span link. Here is v2's tool sequence in run 1:
@@ -288,6 +295,89 @@ The monitor was created after the matrix runs, so it never saw them. To check it
 
 It catches about a third of wrong answers, and roughly three in four of its alerts are real. That is the trade I want for something that pages. The 3+-empty-results signal catches more but is noisier, so it belongs on a dashboard.
 
+### 9. Faults I didn't write: the OpenTelemetry Demo
+
+Every scenario above is mine. For an outside test, I ran the frozen agent on the [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (Astronomy Shop, 3.2.0) and the fault flags that ship with it. An importer loads the Demo collector's OTLP file output into the same store; the agent, prompts and tools are unchanged. The pass rule was [committed before any data existed](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/PREREGISTRATION.md): where the request trace looks clean, v2 must beat v1.
+
+**First attempt (Dec 22): it didn't.**
+
+| | v1 | v2 |
+| :--- | :---: | :---: |
+| 4 flags that leave an error on the trace (11 runs each) | 9/11 | 10/11 |
+| 2 Kafka flags where the request trace is clean (4 runs each) | 0/4 | 0/4 |
+
+Six more runs failed with `429` and are not counted; one flag never fired because of a mistake in my driver ([full results](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/RESULTS.md)).
+
+**One of those v2 runs used 1,094,292 input tokens in 10.8 seconds.** Its `invoke_agent` span ended `ok`, with `Issues: 0`. The trace shows where the tokens went:
+
+```text
+gen_ai.chat                       1,212 input tokens
+execute_tool get_trace_summary    30 ms   tool.result_bytes = 1,014,341
+gen_ai.chat                     363,897 input tokens
+gen_ai.chat                     364,346 input tokens
+gen_ai.chat                     364,837 input tokens
+```
+
+![Sentry Agent Activity for the 1.09M-token v2 run: 4 LLM calls, Errors 0, Issues 0; the selected get_trace_summary span took 30 ms and its tool.result_bytes attribute reads 1014341](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/09-flood-run-trace.png)
+
+*Agent Activity for that run: `Errors 0`, `Issues 0`, 1M tokens. On the tool span, Sentry's own Result Size reads 32.8 kB, while the attribute I set, `tool.result_bytes`, reads 1,014,341. I haven't established why the two differ.*
+
+The `kafkaQueueProblems` flag makes checkout publish 3,000 extra copies of each order message from one span. Two services consume every copy, so one `publish` span had 6,002 linked consumer spans, and v2's integrity audit listed all of them. The "summary" was 1,014,341 bytes for a trace that is 131,135 bytes raw. The runs right after it hit the provider's rate limit.
+
+This is section 1's blind spot in the other direction: a `200 OK` that is far too big is as quiet as one that is empty. `tool.result_bytes` was already on the span. Nothing was watching it.
+
+**Why the answers were wrong too.** Both Kafka flags hit one consumer, `fraud-detection`. One makes it stop polling until the flag is turned off; the other makes it sleep before every record. Either way the order is still consumed, only late. v2's audit asked whether a consumer exists. It found two, so the boundary looked healthy, and v2 blamed `checkout` or `accounting`.
+
+**`v3` changes what the audit reports at an async boundary:**
+
+- consumers are grouped by service, so the summary says `fraud-detection x3001` in one line;
+- each group carries its lag behind the publish span (min / median / max);
+- any tool result is capped at 64 KB;
+- two prompt rules say how to read the lag.
+
+**Retest (Dec 23).** A fresh Demo session, with [gates, trace selection and scoring committed before collection](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/PREREGISTRATION-V3.md). 100 runs, strict scoring, three repeats on the Kafka traces:
+
+| Fault | v1 | v2 | v3 | v3 without the lag field | v3 without the prompt rules |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Consumer stopped (`kafkaConsumerDead`) | 0/3 | 1/9 | **9/9** | 0/3 | 3/3 |
+| Queue flooded, consumer slowed (`kafkaQueueProblems`) | 0/3 | 0/1 [5] | **9/9** | 0/3 | 3/3 |
+| 5 flags that leave an error on the trace | 11/15 [6] | 13/15 | 15/15 | | |
+| Slow international shipping (one trace) | 1/1 | 3/3 | 3/3 | 1/1 | 1/1 |
+
+[5] v2 ran once on a flooded trace, on purpose, to reproduce the incident: 1,448,778 input tokens and a wrong answer (`kafka`). v3 on the same trace used about 23,700 tokens and was right in all three repeats.
+
+[6] Strict, as registered. Four of these misses are name forms: `payment-service` for `payment` three times, and one answer that names cart-service without the "Root cause service:" line. Counted by service, v1 is 15/15 here and 17/22 overall. That reading is post hoc.
+
+- **All five pre-registered gates were met**, one of them (the alert, below) only in an amended form.
+- **The lag field does the work, not the prompt.** Without the field, the six Kafka traces go 0/6. Without the two prompt rules, they stay 6/6. One run per trace for each knock-out.
+- **No regression on the 17 sandbox scenarios**, rerun the same day × 3: v3 45/51 strict, v2 44/51. The largest v3 run anywhere used 75,752 input tokens.
+- **v2 blames the consumer that worked.** On the stopped-consumer traces it names `accounting` in 7 of 9 runs.
+
+**The alert.** A second metric monitor, on tokens this time:
+
+```text
+span.op:gen_ai.invoke_agent gen_ai.usage.input_tokens:>500000      count above 0, 5-minute interval
+```
+
+Run over the first attempt's spans, that query matches only the 1.09M-token run. In the retest the monitor fired 8 minutes after the deliberate v2 run started (issue **`TRACE-DETECTIVE-2`**).
+
+It had also fired twice before that, on runs I hadn't planned for: two v1 runs of 760,301 and 515,692 input tokens. v1 reads the raw trace (243–301 KB on those two) and re-sends it on every model call. I had not listed v1 as a risk. The monitor caught it anyway. That tripped my stop rule, and the retest [paused](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/retest/HALT-2026-12-23.md) until the plan was amended.
+
+![The token monitor on Dec 23: three spikes, and issue TRACE-DETECTIVE-2 with three open periods](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/10-token-monitor-issue.png)
+
+*Times are UTC. The first two spikes are the unplanned v1 runs; the third is the deliberate v2 run.*
+
+**What this does not show.**
+
+- **v3 was designed after I watched v2 fail on these two faults.** The retest is a fresh sample of the same faults, not new ones. It shows the fix does what it was built for.
+- **One session, one model, 22 traces.** v3's 36 passes in 36 runs are not an accuracy figure.
+- **Right service, often the wrong mechanism.** In 5 of v3's 9 answers on the stopped consumer, the explanation quotes a "sleeping 3000ms" log line that belongs to the other Kafka fault's window (text search, not hand-graded). `query_service_logs` has no time filter.
+- **The slow-shipping flag produced one qualifying trace**, so that row is three runs on one trace.
+- **The alert gate was amended twice**, because v1 fired the monitor first.
+- **My prompt overstated one fault.** It says processing is "running minutes late"; on the three flooded traces the lag was 37 to 91 seconds.
+
+Every run, the amendments and the cost (about 8.8M input tokens, roughly $4 at list price) are in the [retest results](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/RESULTS-V3-RETEST.md).
+
 ## Traces and Screenshots
 
 Most screenshots are inline above. The 2x originals and the exact Explore queries are in [`docs/screenshots/sentry-2026-12-21`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). Two more views:
@@ -308,7 +398,7 @@ Most screenshots are inline above. The 2x originals and the exact Explore querie
 
 - **Conversations.** Each turn sets `gen_ai.conversation.id`, so a multi-turn investigation shows up in Sentry as one conversation: a checkout failure (`payment-service` 504), then a refund (`refund-service` ledger lock), across 2 traces and 4 LLM calls (screenshot above). Turn compaction keeps these conversations cheap: collapsing earlier turns' tool output into one-line digests cuts multi-turn input tokens by about 17% (8,890 → 7,401), all of it in the second turn.
 - **Broken tool calls.** None of them threw. They returned `200 OK` with zero rows: 220 calls from v1 and 19 from v2 in the main run (section 7). Once every `gen_ai.execute_tool` span carries `tool.result_count`, those calls become an Explore filter and a warning sign: runs with 3+ empty results fail 62% of the time. Three empty results in a row also trip the loop guard, and the guard's span attribute, together with the step-cap flag, is what the monitor behind `TRACE-DETECTIVE-1` watches.
-- **Wasted tokens.** The first run burned 35,717 input tokens on 25 blind log queries and still answered `unknown`. On the core suite, v2 cuts input tokens per run by 75% (20,737 → 5,150), and the ablation names the diagnosis protocol as the main lever: without it, tokens rise 72%. One cost was hidden at first: cached tokens never reached my parent span until I rolled them up (item 2 below).
+- **Wasted tokens.** The first run burned 35,717 input tokens on 25 blind log queries and still answered `unknown`. On the core suite, v2 cuts input tokens per run by 75% (20,737 → 5,150), and the ablation names the diagnosis protocol as the main lever: without it, tokens rise 72%. The largest single waste came later and from v2: 1,094,292 input tokens in one run, from a 1 MB tool result (section 9). One cost was hidden at first: cached tokens never reached my parent span until I rolled them up (item 2 below).
 
 **Four more things I learned along the way:**
 
@@ -320,6 +410,7 @@ Most screenshots are inline above. The 2x originals and the exact Explore querie
 ## What's Next
 
 - **Fix the knock-out leak and rerun `v2-no-correlation`.** A removed tool should fail loudly instead of silently dropping filters.
+- **A time filter on `query_service_logs`.** v3 names the right service on the stopped-consumer fault but often quotes a log line from another fault's window (section 9). After that, more Demo sessions and a second model.
 - **Correlate by `messaging.message.id`**, the key v2 already reads but never searches by (H4).
   - *Update (Dec 21):* In the comments, @ritamgit_alt suggested that the guard's hint should list the keys actually on the trace and skip the ones that already came back empty. I built that as a separate variant, `v2-dynamic-hint`, on [branch `feat/dynamic-guard-hint`](https://github.com/betayyang/trace-detective/commit/70e8af3ede8c1b6fd01c398a1a4575ce2030cb49); the frozen `v2` and `main` are untouched. When the guard trips, it now names the untried `*.id` keys it has seen on the trace and still lets `find_related_traces` try each of them once. H4 went from 0/3 to 3/3 in both the shared and the isolated run, for 4–6K more input tokens per run (14.2K–15.8K vs 9.6K–9.8K). Core held at 33/36 strict with no guard trips. H1 dipped to 1/3, but the guard never fired there, so that is n = 3 noise again. A caveat: I designed this fix after watching v2 fail H4, so H4 is no longer a held-out test for this variant. The 3/3 shows the fix does what it was built for, not that it generalizes.
 - **A trace-to-eval loop.** Any production span flagged by the monitor becomes a regression case for `npm run eval:matrix`, so Sentry evidence drives the next version instead of prompt drift.
