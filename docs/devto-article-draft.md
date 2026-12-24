@@ -348,7 +348,7 @@ This is section 1's blind spot in the other direction: a `200 OK` that is far to
 
 [6] Strict, as registered. Four of these misses are name forms: `payment-service` for `payment` three times, and one answer that names cart-service without the "Root cause service:" line. Counted by service, v1 is 15/15 here and 17/22 overall. That reading is post hoc.
 
-[7] Strict accepts only `fraud-detection`. The pre-registration also defines a lenient reading for this flag, where `checkout` counts too, because checkout is what floods the queue. On that reading v1 is 3/3 and the no-lag knock-out 2/3 on this row; v2 and v3 don't change.
+[7] Strict accepts only `fraud-detection`. The pre-registration also defines a lenient reading for this flag, where `checkout` counts too, because checkout is what floods the queue. On that reading v1 is 3/3 and the no-lag knock-out 2/3 on this row; v2 and v3 don't change. In the first attempt it makes v1 1/4; v2 stays 0/4.
 
 - **All five pre-registered gates were met**, one of them (the alert, below) only in an amended form.
 - **The lag field does the work, not the prompt.** Without the field, the six Kafka traces go 0/6 (2/6 lenient [7]). Without the two prompt rules, they stay 6/6. One run per trace for each knock-out.
@@ -363,7 +363,7 @@ span.op:gen_ai.invoke_agent gen_ai.usage.input_tokens:>500000      count above 0
 
 Run over the first attempt's spans, that query matches only the 1.09M-token run. In the retest the monitor fired 8 minutes after the deliberate v2 run started (issue **`TRACE-DETECTIVE-2`**).
 
-It had also fired twice before that, on runs I hadn't planned for: two v1 runs of 760,301 and 515,692 input tokens. v1 reads the raw trace (243–301 KB on those two) and re-sends it on every model call. I had not listed v1 as a risk. The monitor caught it anyway: the issue opened 9 minutes after the first of them. I didn't act on it. The retest ran on, and I [stopped it by hand](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/retest/HALT-2026-12-23.md) about 97 minutes later. The stop rule is now checked by the script.
+It had also fired twice before that, on runs I hadn't planned for: two v1 runs of 760,301 and 515,692 input tokens. v1 reads the raw trace (243–301 KB on those two) and re-sends it on every model call. I had not listed v1 as a risk. The monitor caught it anyway: the issue opened 9 minutes after the first of them. I didn't act on it. The retest ran on, and I [stopped it by hand](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/retest/HALT-2026-12-23.md) about 97 minutes after that run. The stop rule is now checked by the script.
 
 ![The token monitor on Dec 23: three spikes, and issue TRACE-DETECTIVE-2 with three open periods](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/10-token-monitor-issue.png)
 
