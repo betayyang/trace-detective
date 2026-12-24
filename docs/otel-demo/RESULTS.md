@@ -35,3 +35,6 @@ Raw rows: `results.json` (36 rows; full answers and Sentry trace ids, environmen
 
 Not met: on class B, v2 is not more accurate than v1 (0/4 vs 0/4 on the runs that completed).
 Per the pre-registration, the article does not change.
+
+Update (2026-12-24): the article now reports this result as it is, gate not met, together with
+the fix and retest that followed (`RESULTS-V3-RETEST.md`).

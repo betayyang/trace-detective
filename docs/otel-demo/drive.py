@@ -1,5 +1,9 @@
+"""Collect the first OpenTelemetry Demo session. Usage: OTEL_DEMO_DIR=... OTEL_DEMO_OUT=... drive.py <run dir>"""
+# Paths were hard-coded to my machine when this ran; they are now arguments. Nothing else changed.
 import json, subprocess, time, sys, os
-ROOT='/Users/yangyang/otel-demo-probe/opentelemetry-demo'
+RUN=sys.argv[1]
+ROOT=os.environ['OTEL_DEMO_DIR']      # clone of open-telemetry/opentelemetry-demo
+COLLECTOR_OUT=os.environ['OTEL_DEMO_OUT']  # directory the collector's file exporter writes to
 FLAGS=[('paymentFailure','50%'),('paymentUnreachable','on'),('adFailure','on'),('productCatalogFailure','on'),
        ('cartFailure','100%'),('kafkaConsumerDead','on'),('kafkaQueueProblems','3sec'),('intlShippingSlowdown','5sec')]
 P=f'{ROOT}/src/flagd/demo.flagd.json'
@@ -11,7 +15,7 @@ subprocess.run(['git','checkout','src/flagd/demo.flagd.json'],cwd=ROOT,check=Tru
 C=['docker','compose','-f','compose.yaml','-f','compose.full.yaml','-f','compose.probe.yaml']
 subprocess.run(C+['down'],cwd=ROOT)
 for f in ('traces.jsonl','logs.jsonl'):
-    p=f'/Users/yangyang/otel-demo-probe/out/{f}'
+    p=f'{COLLECTOR_OUT}/{f}'
     if os.path.exists(p): os.remove(p)
 log('pulling'); subprocess.run(C+['pull','-q'],cwd=ROOT)
 log('up'); subprocess.run(C+['up','-d','--no-build'],cwd=ROOT,check=True)
@@ -22,7 +26,7 @@ for name,variant in FLAGS:
     time.sleep(150)
     setflag(name,'off'); off=now(); log(f'{name} off')
     win[name]={'variant':variant,'onMs':on,'offMs':off}
-    json.dump(win,open('/Users/yangyang/otel-demo-probe/run2/windows.json','w'),indent=2)
+    json.dump(win,open(f'{RUN}/windows.json','w'),indent=2)
     time.sleep(60)
-win['end']=now(); json.dump(win,open('/Users/yangyang/otel-demo-probe/run2/windows.json','w'),indent=2)
+win['end']=now(); json.dump(win,open(f'{RUN}/windows.json','w'),indent=2)
 log('done')

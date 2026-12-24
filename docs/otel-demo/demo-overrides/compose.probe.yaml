@@ -1,0 +1,4 @@
+services:
+  otel-collector:
+    volumes:
+      - ../out:/probe-out

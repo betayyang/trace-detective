@@ -1,0 +1,12 @@
+# trace-detective probe: also write traces and logs to JSON files on the host.
+exporters:
+  file/traces:
+    path: /probe-out/traces.jsonl
+  file/logs:
+    path: /probe-out/logs.jsonl
+service:
+  pipelines:
+    traces:
+      exporters: [debug, span_metrics, file/traces]
+    logs:
+      exporters: [debug, file/logs]

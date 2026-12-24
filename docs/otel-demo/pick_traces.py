@@ -1,6 +1,7 @@
-"""Pick 3 traces per flag exactly as PREREGISTRATION.md says."""
+"""Pick 3 traces per flag exactly as PREREGISTRATION.md says. Usage: pick_traces.py <traces.jsonl> <run dir>"""
+# Paths were hard-coded to my machine when this ran; they are now arguments. Nothing else changed.
 import json, sys
-OUT='/Users/yangyang/otel-demo-probe/run2'
+OUT=sys.argv[2]
 win=json.load(open(f'{OUT}/windows.json'))
 T={}
 for line in open(sys.argv[1]):

@@ -1,7 +1,8 @@
 #!/bin/sh
-# Step (1) of amendment 2: every gate block, with the stop-rule check after each.
-B=docs/otel-demo/retest/run_block.sh; R=/Users/yangyang/otel-demo-probe/run3
-cd /Users/yangyang/trace-detective || exit 1
+# Step (1) of amendment 2: every gate block, with the stop-rule check after each. Usage: RUN_DIR=... run_gate_blocks.sh
+# Paths were hard-coded to my machine when this ran; they are now arguments. Nothing else changed.
+B=docs/otel-demo/retest/run_block.sh; R="${RUN_DIR:?set RUN_DIR to the run directory (traces.jsonl, logs.jsonl, picks)}"
+cd "$(dirname "$0")/../../.." || exit 1
 step() { echo "== $1 $(date +%T)"; shift; $B "$@"; python3 docs/otel-demo/retest/check_stop.py $R/results.json || { echo "== HALT $(date +%T)"; exit 1; }; }
 step "v2 main" picks-no-kqp v2 1
 step "v3 rep2" picks-classB v3 2
