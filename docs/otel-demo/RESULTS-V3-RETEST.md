@@ -35,6 +35,14 @@ before the amendment (04:03Z and 05:29Z).
 | kafkaQueueProblems | 0/3 | 0/1 (flood run) | 9/9 | 0/3 | 3/3 |
 | intlShippingSlowdown | 1/1 | 3/3 | 3/3 | 1/1 | 1/1 |
 
+Lenient reading (pre-registered, reported separately): `checkout` also counts on kafkaQueueProblems.
+On that row v1 is 3/3 (checkout x3) and `v3-no-lag` 2/3 (checkout, accounting, checkout); v2 0/1, v3 9/9 and
+`v3-no-rules` 3/3 do not change. No other row changes.
+
+Correction (2026-12-24): the pre-registrations say "images 3.2.0". The compose file pulled the `latest-*`
+image tags (`DEMO_VERSION=latest`) from a clone at commit `bae351c`; 3.2.0 is the `IMAGE_VERSION` value the
+services report as `service.version`.
+
 ## What the numbers do and do not show
 
 - The async-lag field is what moves the Kafka result. Without it (`v3-no-lag`) the six Kafka picks go 0/6

@@ -297,7 +297,7 @@ It catches about a third of wrong answers, and roughly three in four of its aler
 
 ### 9. Faults I didn't write: the OpenTelemetry Demo
 
-Every scenario above is mine. For an outside test, I ran the frozen agent on the [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (Astronomy Shop, 3.2.0) and the fault flags that ship with it. An importer loads the Demo collector's OTLP file output into the same store; the agent, prompts and tools are unchanged. The pass rule was [committed before any data existed](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/PREREGISTRATION.md): where the request trace looks clean, v2 must beat v1.
+Every scenario above is mine. For an outside test, I ran the frozen agent on the [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) (Astronomy Shop, repository at `bae351c`, `latest` images) and the fault flags that ship with it. An importer loads the Demo collector's OTLP file output into the same store; the agent, prompts and tools are unchanged. The pass rule was [committed before the session was collected](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/PREREGISTRATION.md): where the request trace looks clean, v2 must beat v1.
 
 **First attempt (Dec 22): it didn't.**
 
@@ -320,7 +320,7 @@ gen_ai.chat                     364,837 input tokens
 
 ![Sentry Agent Activity for the 1.09M-token v2 run: 4 LLM calls, Errors 0, Issues 0; the selected get_trace_summary span took 30 ms and its tool.result_bytes attribute reads 1014341](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/09-flood-run-trace.png)
 
-*Agent Activity for that run: `Errors 0`, `Issues 0`, 1M tokens. On the tool span, Sentry's own Result Size reads 32.8 kB, while the attribute I set, `tool.result_bytes`, reads 1,014,341. I haven't established why the two differ.*
+*Agent Activity for that run: `Errors 0`, `Issues 0`, 1M tokens. Result Size reads 32.8 kB because my instrumentation stores only the first 32 KB of a tool result on the span. The full size is in `tool.result_bytes`: 1,014,341.*
 
 The `kafkaQueueProblems` flag makes checkout publish 3,000 extra copies of each order message from one span. Two services consume every copy, so one `publish` span had 6,002 linked consumer spans, and v2's integrity audit listed all of them. The "summary" was 1,014,341 bytes for a trace that is 131,135 bytes raw. The runs right after it hit the provider's rate limit.
 
@@ -340,7 +340,7 @@ This is section 1's blind spot in the other direction: a `200 OK` that is far to
 | Fault | v1 | v2 | v3 | v3 without the lag field | v3 without the prompt rules |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Consumer stopped (`kafkaConsumerDead`) | 0/3 | 1/9 | **9/9** | 0/3 | 3/3 |
-| Queue flooded, consumer slowed (`kafkaQueueProblems`) | 0/3 | 0/1 [5] | **9/9** | 0/3 | 3/3 |
+| Queue flooded, consumer slowed (`kafkaQueueProblems`) [7] | 0/3 | 0/1 [5] | **9/9** | 0/3 | 3/3 |
 | 5 flags that leave an error on the trace | 11/15 [6] | 13/15 | 15/15 | | |
 | Slow international shipping (one trace) | 1/1 | 3/3 | 3/3 | 1/1 | 1/1 |
 
@@ -348,8 +348,10 @@ This is section 1's blind spot in the other direction: a `200 OK` that is far to
 
 [6] Strict, as registered. Four of these misses are name forms: `payment-service` for `payment` three times, and one answer that names cart-service without the "Root cause service:" line. Counted by service, v1 is 15/15 here and 17/22 overall. That reading is post hoc.
 
+[7] Strict accepts only `fraud-detection`. The pre-registration also defines a lenient reading for this flag, where `checkout` counts too, because checkout is what floods the queue. On that reading v1 is 3/3 and the no-lag knock-out 2/3 on this row; v2 and v3 don't change.
+
 - **All five pre-registered gates were met**, one of them (the alert, below) only in an amended form.
-- **The lag field does the work, not the prompt.** Without the field, the six Kafka traces go 0/6. Without the two prompt rules, they stay 6/6. One run per trace for each knock-out.
+- **The lag field does the work, not the prompt.** Without the field, the six Kafka traces go 0/6 (2/6 lenient [7]). Without the two prompt rules, they stay 6/6. One run per trace for each knock-out.
 - **No regression on the 17 sandbox scenarios**, rerun the same day × 3: v3 45/51 strict, v2 44/51. The largest v3 run anywhere used 75,752 input tokens.
 - **v2 blames the consumer that worked.** On the stopped-consumer traces it names `accounting` in 7 of 9 runs.
 
@@ -361,7 +363,7 @@ span.op:gen_ai.invoke_agent gen_ai.usage.input_tokens:>500000      count above 0
 
 Run over the first attempt's spans, that query matches only the 1.09M-token run. In the retest the monitor fired 8 minutes after the deliberate v2 run started (issue **`TRACE-DETECTIVE-2`**).
 
-It had also fired twice before that, on runs I hadn't planned for: two v1 runs of 760,301 and 515,692 input tokens. v1 reads the raw trace (243–301 KB on those two) and re-sends it on every model call. I had not listed v1 as a risk. The monitor caught it anyway. That tripped my stop rule, and the retest [paused](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/retest/HALT-2026-12-23.md) until the plan was amended.
+It had also fired twice before that, on runs I hadn't planned for: two v1 runs of 760,301 and 515,692 input tokens. v1 reads the raw trace (243–301 KB on those two) and re-sends it on every model call. I had not listed v1 as a risk. The monitor caught it anyway: the issue opened 9 minutes after the first of them. I didn't act on it. The retest ran on, and I [stopped it by hand](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/retest/HALT-2026-12-23.md) about 97 minutes later. The stop rule is now checked by the script.
 
 ![The token monitor on Dec 23: three spikes, and issue TRACE-DETECTIVE-2 with three open periods](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/10-token-monitor-issue.png)
 
@@ -374,7 +376,7 @@ It had also fired twice before that, on runs I hadn't planned for: two v1 runs o
 - **Right service, often the wrong mechanism.** In 5 of v3's 9 answers on the stopped consumer, the explanation quotes a "sleeping 3000ms" log line that belongs to the other Kafka fault's window (text search, not hand-graded). `query_service_logs` has no time filter.
 - **The slow-shipping flag produced one qualifying trace**, so that row is three runs on one trace.
 - **The alert gate was amended twice**, because v1 fired the monitor first.
-- **My prompt overstated one fault.** It says processing is "running minutes late"; on the three flooded traces the lag was 37 to 91 seconds.
+- **The prompts changed and one overstates.** On Dec 22 the stopped-consumer prompt said processing "appears to be missing", which was false for the loaded data. On Dec 23 it says it "only happened about two minutes later". All variants got the new wording, so they compare with each other, not with the first attempt's 0/4. The flooded-queue prompt says "minutes late"; the lag was 37 to 91 seconds.
 
 Every run, the amendments and the cost (about 8.8M input tokens, roughly $4 at list price) are in the [retest results](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/RESULTS-V3-RETEST.md).
 
