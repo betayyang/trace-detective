@@ -53,11 +53,14 @@ Pick a run and a repeat, and put any two agent variants side by side.
 https://github.com/betayyang/trace-detective
 
 ```bash
+git checkout otel-demo-v3
 npm install
 cp .env.example .env     # SENTRY_DSN + an OpenAI-compatible API key
-npm run dev              # sandbox (:4100) + agent server (:4200)
-npm run eval:matrix -- --suite all --repeats 3   # 7 variants × 17 scenarios × 3 repeats
-npm run alert:backtest   # joins Sentry's matches to the scored runs; needs no keys
+npm run dev              # sandbox + agent server
+# 7 variants × 17 scenarios × 3 repeats
+npm run eval:matrix -- --suite all --repeats 3
+# joins Sentry's matches to the scored runs; needs no keys
+npm run alert:backtest
 ```
 
 The backtest, the Demo importer, `v3`, the pre-registrations and every results file are on [branch `otel-demo-v3`](https://github.com/betayyang/trace-detective/tree/otel-demo-v3/docs/alert-backtest). `alert:backtest` reads only committed files, so anyone can rerun it.
@@ -108,7 +111,7 @@ v2 reads a trace's shape before it reads logs: unexplained time gaps, and produc
 
 ![Sentry Explore table, one row per agent variant](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
 
-*Explore, grouped by `gen_ai.agent.name`: input tokens and p50 latency per agent turn, one row per variant.*
+*Explore, grouped by `gen_ai.agent.name`: input tokens and p50 latency per turn, one row per variant.*
 
 On the three independent held-out scenarios v2 only ties v1. The ablation of the five fixes and the cases where v2 loses are in the [long version](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/article-long-version.md).
 
@@ -125,7 +128,9 @@ Empty results predicted wrong answers. Across all seven variants (336 runs, 56 o
 A span with status `error` opens no Issue by itself. A monitor does. I put a metric monitor on the last row, the quietest signal: `count(span.duration)` above 0 in a 5-minute window, with no environment filter, on this query:
 
 ```text
-span.op:gen_ai.invoke_agent (tags[guardrail.empty_tool_loop_tripped,boolean]:true OR tags[trace_detective.max_steps_exceeded,boolean]:true)
+span.op:gen_ai.invoke_agent
+(tags[guardrail.empty_tool_loop_tripped,boolean]:true
+ OR tags[trace_detective.max_steps_exceeded,boolean]:true)
 ```
 
 Then I staged a test: three v2 runs on a held-out scenario. The guard blocked a call in two of them, and six minutes later the monitor opened **`TRACE-DETECTIVE-1`**.
@@ -141,11 +146,12 @@ Where a fault leaves an error on the trace, both agents did well (v1 9/11, v2 10
 The monitor was live the whole time. At 13:54 UTC it fired for a v2 run that was stuck on a stopped Kafka consumer until the loop guard blocked a call. At 14:22 this happened:
 
 ```text
-gen_ai.chat                       1,212 input tokens
-execute_tool get_trace_summary    30 ms   tool.result_bytes = 1,014,341
-gen_ai.chat                     363,897 input tokens
-gen_ai.chat                     364,346 input tokens
-gen_ai.chat                     364,837 input tokens
+gen_ai.chat            1,212 input tokens
+execute_tool get_trace_summary      30 ms
+  tool.result_bytes = 1,014,341
+gen_ai.chat          363,897 input tokens
+gen_ai.chat          364,346 input tokens
+gen_ai.chat          364,837 input tokens
 ```
 
 One Demo fault makes checkout publish 3,000 extra copies of each order message. v2's integrity audit listed all 6,002 linked consumer spans, so the "summary" of a 131 KB trace came back at 1 MB. The model read it three times and blamed the wrong service. The span ended `ok`, and the next runs hit the provider's rate limit.
@@ -182,7 +188,8 @@ The sample is thin. The 12 flagged runs sit on 7 distinct traces, and six of the
 A second monitor, on tokens:
 
 ```text
-span.op:gen_ai.invoke_agent gen_ai.usage.input_tokens:>500000
+span.op:gen_ai.invoke_agent
+gen_ai.usage.input_tokens:>500000
 ```
 
 No run in my own scenarios could have triggered it, or told me I needed it: the largest agent turn there used 46,021 input tokens. The threshold came from the Dec 22 run, so that session is no test of it. Dec 23 is. On a fresh Demo session it fired three times (issue **`TRACE-DETECTIVE-2`**):
@@ -234,7 +241,7 @@ One more trace: v2's fix for the 25-guess scenario. Three calls (`get_trace_summ
 
 Three traps I hit in Sentry:
 
-1. **A query that parses and never matches.** `guardrail.empty_tool_loop_tripped:true` matches 0 spans. `tags[guardrail.empty_tool_loop_tripped,boolean]:true` matches 59 over the same range. A monitor built on the first form would stay closed for ever.
+1. **A query that parses and never matches.** `guardrail.empty_tool_loop_tripped:true` matches 0 spans. `tags[guardrail.empty_tool_loop_tripped,boolean]:true` matches 59 over the same range. A monitor built on the first form would never open.
 2. **Cached tokens didn't reach my parent span** until I rolled `prompt_tokens_details.cached_tokens` up into `gen_ai.usage.cache_read.input_tokens`.
 3. **Price the tokens yourself.** Sentry's token counts matched my logs exactly. Its cost estimate for the 357-run matrix was $0.213, against $0.79 at my provider's list price.
 
