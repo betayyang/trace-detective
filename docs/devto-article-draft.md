@@ -228,13 +228,13 @@ Two cautions. I designed v3 after watching v2 fail on these two faults, so this 
 
 ### 8. What no alert here catches
 
-Neither monitor's query matches most of the wrong answers on the Demo. Under the strict reading the first monitor's query matches 9 of the 38 and the token query 3 more, which leaves 26; under the most forgiving reading, 13 of 22 are left. Those runs end `ok`, block no call and stay under the token threshold. Span attributes can catch an agent that is stuck or expensive. They cannot catch one that is calmly wrong; that takes scored runs, which is what the backtest joins against.
+Neither monitor's query matches most of the wrong answers on the Demo. Under the strict reading the first monitor's query matches 9 of the 38 and the token query 3 more (it matches four runs; the Dec 23 flood run is already among the 9), which leaves 26; under the most forgiving reading, 13 of 22 are left. Those runs end `ok`, block no call and stay under the token threshold. Span attributes can catch an agent that is stuck or expensive. They cannot catch one that is calmly wrong; that takes scored runs, which is what the backtest joins against.
 
 Limits: these are repeated runs over 37 Demo traces, one model, two sessions. The first monitor's query was fixed before any Demo run; the token threshold was not.
 
 ## Traces and Screenshots
 
-The screenshots are inline above; 2x originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/otel-demo-v3/docs/screenshots), one folder per capture date. The backtest's input, [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json), holds what each monitor's query matched and when each was open.
+The screenshots are inline above; originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/otel-demo-v3/docs/screenshots), one folder per capture date. The backtest's input, [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json), holds what each monitor's query matched and when each was open.
 
 Two more views. Sentry's AI Agents overview, filtered to v1 (top) and v2 (bottom), over all 17 of my scenarios × 3 repeats:
 
