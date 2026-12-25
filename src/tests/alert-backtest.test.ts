@@ -27,6 +27,28 @@ test('backtest: every flagged trace belongs to a scored run and agrees with the 
   }
 });
 
+test('backtest: the table in the post adds up, and the ledger accounts for every scored run', async () => {
+  const { exp, runs } = await loadAll();
+  const a = analyse(exp, runs);
+  const cells = (r: { runs: number; wrong: number; flagged: number; flaggedAndWrong: number }) => [r.runs, r.wrong, r.flagged, r.flaggedAndWrong];
+  for (const rows of [a.postTable.myScenarios, a.postTable.demo]) {
+    const parts = rows.slice(0, -1).map(cells);
+    const all = cells(rows[rows.length - 1]);
+    assert.deepEqual(parts.reduce((sum, p) => sum.map((x, i) => x + p[i]), [0, 0, 0, 0]), all);
+  }
+  // The rows as printed in the post.
+  assert.deepEqual(a.postTable.myScenarios.map(cells), [[48, 26, 5, 5], [48, 3, 4, 2], [240, 27, 17, 12], [336, 56, 26, 19]]);
+  assert.deepEqual(a.postTable.demo.map(cells), [[37, 16, 0, 0], [43, 16, 7, 7], [50, 6, 5, 2], [130, 38, 12, 9]]);
+  assert.deepEqual(a.postTable.myScenarios.map((r) => r.agent), ['v1', 'v2', 'v2 minus one fix (5 variants)', 'all']);
+  assert.deepEqual(a.postTable.demo.map((r) => r.agent), ['v1', 'v2', 'v3 and its 2 ablations', 'all']);
+  // 742 scored runs, 59 flagged: the same 59 that Sentry's typed query matches. 466 and 38 are in the table.
+  assert.deepEqual([a.ledger.all.runs, a.ledger.all.flagged], [742, 59]);
+  assert.equal(a.ledger.all.flagged, a.typedQueryHits);
+  assert.deepEqual([a.ledger.inTable.runs, a.ledger.inTable.flagged], [466, 38]);
+  assert.equal(a.ledger.inTable.runs + a.ledger.outside.reduce((s, o) => s + o.runs, 0), a.ledger.all.runs);
+  assert.equal(a.ledger.inTable.flagged + a.ledger.outside.reduce((s, o) => s + o.flagged, 0), a.ledger.all.flagged);
+});
+
 test('backtest: reproduces the figures published on Dec 21 for my own scenarios', async () => {
   const { exp, runs } = await loadAll();
   const a = analyse(exp, runs);

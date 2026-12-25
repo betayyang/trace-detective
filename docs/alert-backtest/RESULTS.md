@@ -44,6 +44,23 @@ Empty tool results, trace by trace, in the two Demo environments:
 - `otel-demo-probe`: 0 scored traces differ between the harness and Sentry. The 5 extra results in Sentry sit on 1 trace with no scored run (5 results).
 - `otel-demo-v3-retest`: 0 scored traces differ between the harness and Sentry. The 9 extra results in Sentry sit on 2 traces with no scored run (9 results).
 
+## The table in the post (monitor 1, strict reading)
+
+Of the 742 scored runs, monitor 1 flags 59. The table covers 466 runs and 38 of the flagged ones.
+Outside it: the Dec 21 rerun with an isolated store (153 runs, 15 flagged); the Dec 23 rerun of my scenarios (v2 and v3) (102 runs, 5 flagged); the disputed scenario in the Dec 21 matrix (21 runs, 1 flagged).
+"Wrong" is the strict score: the harness's in my scenarios, the pre-registered pass rule on the Demo.
+
+| Where | Agent | Runs | Wrong | Flagged | Flagged and wrong |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| My scenarios, Dec 21 | v1 | 48 | 26 | 5 | 5 |
+|  | v2 | 48 | 3 | 4 | 2 |
+|  | v2 minus one fix (5 variants) | 240 | 27 | 17 | 12 |
+|  | **all** | **336** | **56** | **26** | **19** |
+| Demo faults, Dec 22 and 23 | v1 | 37 | 16 | 0 | 0 |
+|  | v2 | 43 | 16 | 7 | 7 |
+|  | v3 and its 2 ablations | 50 | 6 | 5 | 2 |
+|  | **all** | **130** | **38** | **12** | **9** |
+
 ## Monitor 1, the same agent in both places
 
 Pooled figures mix different agents: five v2 knock-outs in my scenarios, v3 and its knock-outs on the Demo.

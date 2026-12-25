@@ -355,6 +355,38 @@ export function analyse(exp: SentryExport, allRuns: Run[]) {
   const m1 = rule('monitor1').flagged;
   const m2 = rule('monitor2').flagged;
 
+  // 0. The table in the post: strict reading, one block per test set, with parts that add up to the "all" row,
+  //    and a ledger that says which scored runs the table leaves out.
+  const shared = sandbox('sandbox-dec21-shared');
+  const isKnockOut = (r: Run) => !['v1', 'v2', 'v3'].includes(r.variant);
+  const variantsOf = (rs: Run[]) => new Set(rs.map((r) => r.variant)).size;
+  const strictRow = (agent: string, rs: Run[]) => ({ agent, ...score(rs, m1, 'strict') });
+  const v3Family = demo.filter((r) => r.variant.startsWith('v3'));
+  const postTable = {
+    myScenarios: [
+      strictRow('v1', shared.filter((r) => r.variant === 'v1')),
+      strictRow('v2', shared.filter((r) => r.variant === 'v2')),
+      strictRow(`v2 minus one fix (${variantsOf(shared.filter(isKnockOut))} variants)`, shared.filter(isKnockOut)),
+      strictRow('all', shared),
+    ],
+    demo: [
+      strictRow('v1', demo.filter((r) => r.variant === 'v1')),
+      strictRow('v2', demo.filter((r) => r.variant === 'v2')),
+      strictRow(`v3 and its ${variantsOf(v3Family.filter(isKnockOut))} ablations`, v3Family),
+      strictRow('all', demo),
+    ],
+  };
+  const tally = (what: string, rs: Run[]) => ({ what, runs: rs.length, flagged: rs.filter(m1).length });
+  const ledger = {
+    all: tally('every scored run', allRuns),
+    inTable: tally('the table', [...shared, ...demo]),
+    outside: [
+      tally('the Dec 21 rerun with an isolated store', of('sandbox-dec21-isolated')),
+      tally('the Dec 23 rerun of my scenarios (v2 and v3)', of('sandbox-dec23-rerun')),
+      tally('the disputed scenario in the Dec 21 matrix', of('sandbox-dec21-shared').filter((r) => r.caseId === DISPUTED_SCENARIO)),
+    ],
+  };
+
   // 1. The same agent in both places.
   const places: Array<{ where: string; runs: Run[] }> = [
     { where: 'My scenarios, Dec 21', runs: sandbox('sandbox-dec21-shared') },
@@ -466,6 +498,8 @@ export function analyse(exp: SentryExport, allRuns: Run[]) {
 
   return {
     reconciliation: reconcile(exp, allRuns, rules),
+    postTable,
+    ledger,
     sameAgent,
     inSample,
     forward,
@@ -548,6 +582,23 @@ function renderMarkdown(exp: SentryExport, a: ReturnType<typeof analyse>): strin
     L.push(
       `- \`${r.environment}\`: ${r.perTrace.scoredTracesThatDiffer} scored traces differ between the harness and Sentry. The ${r.emptyResultsSentry - r.emptyResultsHarness} extra results in Sentry sit on ${r.perTrace.unscoredTraces} trace${r.perTrace.unscoredTraces === 1 ? '' : 's'} with no scored run (${r.perTrace.emptyResultsOnUnscoredTraces} results).`,
     );
+  }
+  L.push('');
+  L.push('## The table in the post (monitor 1, strict reading)');
+  L.push('');
+  L.push(
+    `Of the ${a.ledger.all.runs} scored runs, monitor 1 flags ${a.ledger.all.flagged}. The table covers ${a.ledger.inTable.runs} runs and ${a.ledger.inTable.flagged} of the flagged ones.`,
+  );
+  L.push(`Outside it: ${a.ledger.outside.map((o) => `${o.what} (${o.runs} runs, ${o.flagged} flagged)`).join('; ')}.`);
+  L.push('"Wrong" is the strict score: the harness\'s in my scenarios, the pre-registered pass rule on the Demo.');
+  L.push('');
+  L.push('| Where | Agent | Runs | Wrong | Flagged | Flagged and wrong |');
+  L.push('| :--- | :--- | ---: | ---: | ---: | ---: |');
+  for (const [where, rows] of [['My scenarios, Dec 21', a.postTable.myScenarios], ['Demo faults, Dec 22 and 23', a.postTable.demo]] as const) {
+    rows.forEach((r, i) => {
+      const cell = (x: number | string) => (r.agent === 'all' ? `**${x}**` : String(x));
+      L.push(`| ${i === 0 ? where : ''} | ${cell(r.agent)} | ${cell(r.runs)} | ${cell(r.wrong)} | ${cell(r.flagged)} | ${cell(r.flaggedAndWrong)} |`);
+    });
   }
   L.push('');
   L.push('## Monitor 1, the same agent in both places');

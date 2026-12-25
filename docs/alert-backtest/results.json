@@ -85,6 +85,97 @@
       "maxInputTokensSentry": 1448778
     }
   ],
+  "postTable": {
+    "myScenarios": [
+      {
+        "agent": "v1",
+        "runs": 48,
+        "wrong": 26,
+        "flagged": 5,
+        "flaggedAndWrong": 5
+      },
+      {
+        "agent": "v2",
+        "runs": 48,
+        "wrong": 3,
+        "flagged": 4,
+        "flaggedAndWrong": 2
+      },
+      {
+        "agent": "v2 minus one fix (5 variants)",
+        "runs": 240,
+        "wrong": 27,
+        "flagged": 17,
+        "flaggedAndWrong": 12
+      },
+      {
+        "agent": "all",
+        "runs": 336,
+        "wrong": 56,
+        "flagged": 26,
+        "flaggedAndWrong": 19
+      }
+    ],
+    "demo": [
+      {
+        "agent": "v1",
+        "runs": 37,
+        "wrong": 16,
+        "flagged": 0,
+        "flaggedAndWrong": 0
+      },
+      {
+        "agent": "v2",
+        "runs": 43,
+        "wrong": 16,
+        "flagged": 7,
+        "flaggedAndWrong": 7
+      },
+      {
+        "agent": "v3 and its 2 ablations",
+        "runs": 50,
+        "wrong": 6,
+        "flagged": 5,
+        "flaggedAndWrong": 2
+      },
+      {
+        "agent": "all",
+        "runs": 130,
+        "wrong": 38,
+        "flagged": 12,
+        "flaggedAndWrong": 9
+      }
+    ]
+  },
+  "ledger": {
+    "all": {
+      "what": "every scored run",
+      "runs": 742,
+      "flagged": 59
+    },
+    "inTable": {
+      "what": "the table",
+      "runs": 466,
+      "flagged": 38
+    },
+    "outside": [
+      {
+        "what": "the Dec 21 rerun with an isolated store",
+        "runs": 153,
+        "flagged": 15
+      },
+      {
+        "what": "the Dec 23 rerun of my scenarios (v2 and v3)",
+        "runs": 102,
+        "flagged": 5
+      },
+      {
+        "what": "the disputed scenario in the Dec 21 matrix",
+        "runs": 21,
+        "flagged": 1
+      }
+    ]
+  },
   "sameAgent": [
     {
       "version": "v1",
