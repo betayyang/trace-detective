@@ -12,10 +12,11 @@
     "eval": "tsx --import ./src/agent/instrument.ts src/eval/run-eval.ts",
     "eval:matrix": "GIT_COMMIT=$(git rev-parse --short HEAD) tsx --import ./src/agent/instrument.ts src/eval/run-matrix.ts",
     "rescore": "tsx src/eval/rescore.ts",
+    "alert:backtest": "tsx src/eval/alert-backtest.ts",
     "export-replay": "tsx src/eval/export-replay.ts",
     "replay:matrix": "tsx src/eval/export-matrix-replay.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/tests/core.test.ts"
+    "test": "node --import tsx --test src/tests/core.test.ts src/tests/alert-backtest.test.ts"
   },
   "dependencies": {
     "@opentelemetry/api": "^1.9.0",

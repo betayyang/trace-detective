@@ -1,0 +1,209 @@
+{
+  "source": "Sentry Explore spans API: GET /api/0/organizations/<org>/events/?dataset=spans (the endpoint behind Explore > Traces), read through a signed-in web session",
+  "fetchedAt": "2026-12-25",
+  "range": {
+    "start": "2026-12-21T00:00:00Z",
+    "end": "2026-12-24T00:00:00Z"
+  },
+  "environments": [
+    "eval-matrix",
+    "otel-demo-probe",
+    "otel-demo-v3-matrix",
+    "otel-demo-v3-retest"
+  ],
+  "queries": {
+    "monitor1": {
+      "monitorName": "TraceDetective: agent loop guard tripped or step cap hit",
+      "monitorCreated": "2026-12-21T10:04:32Z",
+      "aggregate": "count(span.duration)",
+      "timeWindowSeconds": 300,
+      "query": "span.op:gen_ai.invoke_agent (tags[guardrail.empty_tool_loop_tripped,boolean]:true OR tags[trace_detective.max_steps_exceeded,boolean]:true)",
+      "fields": [
+        "trace",
+        "environment"
+      ],
+      "hits": {
+        "eval-matrix": [
+          "1393beaed7f04746b84bc4b89b632f50",
+          "11d14afcdcd8464bb0566bd006c19749",
+          "0e17bf21d8c14e04a64fcda282f00a42",
+          "7ba2e7972eb7481fb8ce9380a9976bcd",
+          "e969f02dd9c041d09cf0ae537368001e",
+          "fc152fabfb21434699783588534f04fc",
+          "2365f537fc554fd4bed09f3270bea362",
+          "6cb78f23990e4ec79d7b927f23a267da",
+          "1340513a7b8949f8a1212bc9a252b67f",
+          "42f83a31187b496ba11152e0b583f877",
+          "91b1aeeeab7a4bbe8b667a7d2452327d",
+          "7173553f432c4891aa3eeec7c5823934",
+          "517032ab4ef541ff91b8501eaad99557",
+          "e37f2fdee7664bc0bdd0575dc7d93d47",
+          "daeeebd5c81447229ff7d7ea7f06ecbe",
+          "74ce4d042aa1433aaca02788b4257ab5",
+          "f5f3a50d94ae490ca5ac152c06a28511",
+          "9d457fe080f14318bcca14a6bc3ec1bc",
+          "f76d6004cdad4b44b3e75270c57a8493",
+          "fdc9150da51d4efe92eb0b316a57f4b9",
+          "5802f3adea7b44749e73d083b955ce44",
+          "e23d1acc6e5240329101976a9c38d835",
+          "5044b8cf8f444486b725e61836ac4df9",
+          "d8c29a9211524a04891c16cab879cfbb",
+          "b2dbbed621184e7abbf6c758cb696f8d",
+          "ad47cc787792480986175f164c4ed82f",
+          "f69a00e1182348fdb35dec5a8510b083",
+          "128002e66b5f42cbabb914366ab16fa5",
+          "03c5484f01bc4a4c9ef690abd2d98c7a",
+          "437ccc41d077403296044a91ba86ea49",
+          "53054cd16b3e4fc69984a2455564b0b5",
+          "b5e5bc550d8045c8a3682dece56198cb",
+          "0df3541d0934432280f2239deb34973f",
+          "e3b4fd18b9a54ebc8048888d70ece20c",
+          "dcd4928d7e66479e9a062e82c612570c",
+          "0485cf6e29e84093b5445b9a35c49b4d",
+          "ba00694b237347f490dad4b8bd3f529f",
+          "3d1b3e7f492640708dedee80eec4d58a",
+          "2b5068d551594aacb2a267657c4d3e41",
+          "7b8331906283453cb1e1355d955dba35",
+          "adb69ed8e5a449f3a4a0c02b9dc08fc1",
+          "5a76489721784e478fea2042e742124f"
+        ],
+        "otel-demo-probe": [
+          "18ffc26bd67344209ca64d758e5c3631"
+        ],
+        "otel-demo-v3-matrix": [
+          "f0bd421e4fc84d9f8f1e159b700ba6ae",
+          "70b3f0c0d06748eeb97cca94dffae4cd",
+          "d29aa21ee019462ab451affca8685366",
+          "d9ca43bf73d04cc285bfd1ba1c4025d3",
+          "b05a53e059b64608ac6cacaa3678ae52"
+        ],
+        "otel-demo-v3-retest": [
+          "462a75af7f194b75acd27134c073c5ae",
+          "b86b428d2ff1430d9af650a387b7986c",
+          "0749b1bddd89418bbad9a62dd0a04720",
+          "16752878b58a4597b6ca3876a1807879",
+          "bf9a2c6059b14e5995ca84de56e5d16d",
+          "3433227ff49b4ef4820d86fac2e4ec63",
+          "cf36241e3b5b443a80b7621dbb8f4dbf",
+          "e21e644ef25443da8f0eb05acbf2f610",
+          "81b3ae0ea4d4434aa1bdd6f0802f6696",
+          "67fc0116959c4fb2afc0620340aaa160",
+          "c86bb89aa9314f9d96fc73cdd7123092"
+        ]
+      }
+    },
+    "monitor1_untyped": {
+      "note": "The same condition without the type annotations. It parses, and it matches nothing.",
+      "query": "span.op:gen_ai.invoke_agent (guardrail.empty_tool_loop_tripped:true OR trace_detective.max_steps_exceeded:true)",
+      "hitCount": 0
+    },
+    "monitor2": {
+      "monitorName": "TraceDetective: agent run above 500k input tokens",
+      "monitorCreated": "2026-12-23T03:14:23Z",
+      "aggregate": "count(span.duration)",
+      "timeWindowSeconds": 300,
+      "query": "span.op:gen_ai.invoke_agent gen_ai.usage.input_tokens:>500000",
+      "fields": [
+        "trace",
+        "environment",
+        "gen_ai.usage.input_tokens"
+      ],
+      "hits": {
+        "eval-matrix": [],
+        "otel-demo-probe": [
+          [
+            "b66ad822e9dc496599e0309a0cf9b906",
+            1094292
+          ]
+        ],
+        "otel-demo-v3-matrix": [],
+        "otel-demo-v3-retest": [
+          [
+            "7a76e3202d694a90934d5a7ced454af4",
+            760301
+          ],
+          [
+            "058aed4e2c4741779f4a4de73476a186",
+            515692
+          ],
+          [
+            "c86bb89aa9314f9d96fc73cdd7123092",
+            1448778
+          ]
+        ]
+      }
+    }
+  },
+  "counts": {
+    "agentRuns": {
+      "query": "span.op:gen_ai.invoke_agent",
+      "byEnvironment": {
+        "eval-matrix": {
+          "spans": 601,
+          "traces": 601,
+          "maxInputTokens": 46021
+        },
+        "otel-demo-probe": {
+          "spans": 56,
+          "traces": 56,
+          "maxInputTokens": 1094292
+        },
+        "otel-demo-v3-matrix": {
+          "spans": 121,
+          "traces": 121,
+          "maxInputTokens": 17130
+        },
+        "otel-demo-v3-retest": {
+          "spans": 102,
+          "traces": 102,
+          "maxInputTokens": 1448778
+        }
+      }
+    },
+    "emptyToolResults": {
+      "query": "span.op:gen_ai.execute_tool tags[tool.result_count,number]:0",
+      "byEnvironment": {
+        "eval-matrix": {
+          "spans": 687,
+          "traces": 195
+        },
+        "otel-demo-probe": {
+          "spans": 26,
+          "traces": 11
+        },
+        "otel-demo-v3-matrix": {
+          "spans": 50,
+          "traces": 17
+        },
+        "otel-demo-v3-retest": {
+          "spans": 122,
+          "traces": 56
+        }
+      }
+    },
+    "guardTripped": {
+      "query": "span.op:gen_ai.invoke_agent tags[guardrail.empty_tool_loop_tripped,boolean]:true",
+      "byEnvironment": {
+        "eval-matrix": 34,
+        "otel-demo-probe": 1,
+        "otel-demo-v3-matrix": 5,
+        "otel-demo-v3-retest": 10
+      }
+    },
+    "stepCapHit": {
+      "query": "span.op:gen_ai.invoke_agent tags[trace_detective.max_steps_exceeded,boolean]:true",
+      "byEnvironment": {
+        "eval-matrix": 9,
+        "otel-demo-probe": 0,
+        "otel-demo-v3-matrix": 0,
+        "otel-demo-v3-retest": 1
+      }
+    }
+  },
+  "unscoredSpans": {
+    "eval-matrix": "1 aborted dry run",
+    "otel-demo-probe": "15 pilot spans at 12:44-12:46Z on Dec 22, before the pre-registration commit (the pre-registration excludes the pilot), and 11 error spans at 14:22Z from the six runs that died on HTTP 429 (the runner retries)",
+    "otel-demo-v3-matrix": "1 smoke run",
+    "otel-demo-v3-retest": "2 failed attempts"
+  }
+}
