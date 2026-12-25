@@ -2,7 +2,7 @@
 
 An OpenTelemetry root-cause diagnosis AI agent instrumented with **Sentry Agent Tracing (`@sentry/node` v11)** — built for the [DEV.to Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02).
 
-> *Observability for an Observability Agent:* We run a real OpenTelemetry microservice sandbox, ask an open-weight AI agent (`qwen3-32b` via Alibaba Bailian's OpenAI-compatible API) to diagnose subtle distributed-tracing failures, and use Sentry's **AI Agents**, **AI Spans**, and **Conversations** views to catch where the agent confidently blamed the wrong service and burned unnecessary tokens.
+> *Observability for an Observability Agent:* We run a real OpenTelemetry microservice sandbox, ask an open-weight AI agent (`deepseek-v4-flash-0731` via Alibaba Cloud Model Studio's OpenAI-compatible API) to diagnose subtle distributed-tracing failures, and use Sentry's **AI Agents**, **AI Spans**, and **Conversations** views to catch where the agent confidently blamed the wrong service and burned unnecessary tokens.
 
 ## Architecture
 
@@ -56,6 +56,14 @@ npm run typecheck
 npm test
 ```
 
+## Alert Backtest
+
+Two Sentry metric monitors watch the agent span. `npm run alert:backtest` joins the trace ids each monitor's query matched in Sentry to runs whose answers are already scored, and reports how often a flagged run was wrong and how many wrong answers were flagged, on the scenarios in this repo and on the OpenTelemetry Demo's faults. It reads only committed files and needs no keys.
+
+- Results: [`docs/alert-backtest/RESULTS.md`](docs/alert-backtest/RESULTS.md)
+- Input exported from Sentry: [`docs/alert-backtest/sentry-export.json`](docs/alert-backtest/sentry-export.json)
+- Script: [`src/eval/alert-backtest.ts`](src/eval/alert-backtest.ts)
+
 ## Sentry Agent Tracing Hierarchy
 
 Every request produces a clean sibling waterfall under `gen_ai.invoke_agent`:
@@ -63,12 +71,12 @@ Every request produces a clean sibling waterfall under `gen_ai.invoke_agent`:
 ```text
 HTTP POST /api/compare
 └── invoke_agent TraceDetective-v2 (gen_ai.invoke_agent)
-    ├── chat qwen3-32b (gen_ai.chat)               # auto-instrumented by openAIIntegration
+    ├── chat deepseek-v4-flash-0731 (gen_ai.chat)  # auto-instrumented by openAIIntegration
     ├── execute_tool get_trace_summary (gen_ai.execute_tool)
     ├── execute_tool inspect_trace_completeness (gen_ai.execute_tool)
-    ├── chat qwen3-32b (gen_ai.chat)
+    ├── chat deepseek-v4-flash-0731 (gen_ai.chat)
     ├── execute_tool query_service_logs (gen_ai.execute_tool)
-    └── chat qwen3-32b (gen_ai.chat)
+    └── chat deepseek-v4-flash-0731 (gen_ai.chat)
 ```
 
 Multi-turn follow-ups share the same `gen_ai.conversation.id` via `Sentry.setConversationId(sessionId)`.
