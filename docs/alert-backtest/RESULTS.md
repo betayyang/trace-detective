@@ -211,6 +211,8 @@ untyped form would never open.
 - These are repeated runs over a small set of traces, not independent samples. Read the counts, not the
   percentages. The 12 flagged Demo runs sit on 7 distinct traces, most of them one agent on one fault.
 - The Dec 22 session is not a test of monitor 2: its threshold was picked from that session's largest run.
-- No threshold here was tuned on the Demo runs. Other thresholds (tool calls, tokens below 500,000) would be
-  picked after seeing the outcomes, so none are reported.
+- Monitor 1 and the empty-result rules were fixed on Dec 21, before any Demo run.
+  Neither monitor has been edited since it was created: in Sentry, `dateUpdated` equals `dateCreated` for both (read 2026-12-25).
+- Other thresholds (tool calls, tokens below 500,000) would be picked after seeing the outcomes, so none are
+  reported.
 - One model, one Demo version, two sessions.

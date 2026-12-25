@@ -115,10 +115,14 @@ interface MonitorState {
   issue: string;
   environment: string | null;
   note: string;
+  /** Both read from Sentry's detector API. Equal values mean the monitor was never edited. */
+  dateCreated: string;
+  dateUpdated: string;
   openPeriods: Array<[string, string]>;
 }
 
 interface SentryExport {
+  fetchedAt: string;
   range: { start: string; end: string };
   environments: string[];
   monitors: { monitor1: MonitorState; monitor2: MonitorState };
@@ -684,8 +688,15 @@ function renderMarkdown(exp: SentryExport, a: ReturnType<typeof analyse>): strin
   L.push('- These are repeated runs over a small set of traces, not independent samples. Read the counts, not the');
   L.push(`  percentages. The ${a.flaggedDemoRuns.length} flagged Demo runs sit on ${a.flaggedDemoTraces} distinct traces, most of them one agent on one fault.`);
   L.push("- The Dec 22 session is not a test of monitor 2: its threshold was picked from that session's largest run.");
-  L.push('- No threshold here was tuned on the Demo runs. Other thresholds (tool calls, tokens below 500,000) would be');
-  L.push('  picked after seeing the outcomes, so none are reported.');
+  const neverEdited = Object.values(exp.monitors).every((m) => m.dateUpdated === m.dateCreated);
+  L.push('- Monitor 1 and the empty-result rules were fixed on Dec 21, before any Demo run.');
+  L.push(
+    neverEdited
+      ? `  Neither monitor has been edited since it was created: in Sentry, \`dateUpdated\` equals \`dateCreated\` for both (read ${exp.fetchedAt}).`
+      : '  At least one monitor was edited after it was created; see `monitors` in the export.',
+  );
+  L.push('- Other thresholds (tool calls, tokens below 500,000) would be picked after seeing the outcomes, so none are');
+  L.push('  reported.');
   L.push('- One model, one Demo version, two sessions.');
   L.push('');
   return L.join('\n');

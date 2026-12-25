@@ -9,7 +9,7 @@ cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/
 
 On Dec 22 at 13:54 UTC my Sentry monitor fired: my OpenTelemetry diagnosis agent was stuck in a loop. Twenty-eight minutes later the same agent spent **1,094,292 input tokens** in **10.8 seconds** on another fault and named the wrong service. Its span ended `ok`, the trace said **`Issues: 0`**, and the monitor stayed closed.
 
-![Sentry Agent Activity for the 1.09M-token run: 4 LLM calls, Errors 0, Issues 0; the selected get_trace_summary span took 30 ms and its tool.result_bytes attribute reads 1014341](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/09-flood-run-trace.png)
+![Sentry Agent Activity for the 1.09M-token run: 4 LLM calls, Errors 0, Issues 0, and a 30 ms tool span with tool.result_bytes 1014341](https://raw.githubusercontent.com/betayyang/trace-detective/otel-demo-v3/docs/screenshots/sentry-2026-12-23/09-flood-run-trace.png)
 
 *That run in Sentry: `Errors 0`, `Issues 0`, 1M tokens. The selected tool span took 30 ms and returned 1 MB.*
 
@@ -31,7 +31,7 @@ So this entry does the usual things and then checks them. The agent is traced en
 
 **TraceDetective** is a root-cause diagnosis agent that reads OpenTelemetry traces. It runs on an open-weight model (`deepseek-v4-flash-0731`, through Alibaba Cloud Model Studio) and is instrumented with **Sentry Agent Tracing** (`@sentry/node` v11.28.0).
 
-It is two Node.js processes. The sandbox runs simulated microservices on plain `@opentelemetry/sdk-trace-node` and loads no Sentry SDK. The agent server loads `@sentry/node` in a preload script. The diagnoser never shares a `TracerProvider` with the services it diagnoses.
+It is two Node.js processes. The sandbox runs simulated microservices on plain `@opentelemetry/sdk-trace-node` and loads no Sentry SDK. The agent server loads `@sentry/node` in a preload script.
 
 It is tested on two kinds of fault:
 
@@ -106,7 +106,7 @@ v2 reads a trace's shape before it reads logs: unexplained time gaps, and produc
 | Avg tool calls per run | 7.6 | 2.1 |
 | p50 latency | 8.8 s | 5.3 s |
 
-![Explore, grouped by gen_ai.agent.name: average input tokens and p50 latency per agent turn](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
+![Sentry Explore table, one row per agent variant](https://raw.githubusercontent.com/betayyang/trace-detective/main/docs/screenshots/sentry-2026-12-21/01-explore-variants-tokens-latency.png)
 
 *Explore, grouped by `gen_ai.agent.name`: input tokens and p50 latency per agent turn, one row per variant.*
 
@@ -151,6 +151,10 @@ gen_ai.chat                     364,837 input tokens
 One Demo fault makes checkout publish 3,000 extra copies of each order message. v2's integrity audit listed all 6,002 linked consumer spans, so the "summary" of a 131 KB trace came back at 1 MB. The model read it three times and blamed the wrong service. The span ended `ok`, and the next runs hit the provider's rate limit.
 
 The monitor did not fire. The loop guard sets its attribute only when it *blocks* a call, and this run made five tool calls and then answered. Three of the five came back empty, so the "3 or more empty results" signal was true for this run. That is the signal I had left off the pager for being too noisy.
+
+![Sentry's loop monitor on Dec 22, 13:00 to 15:00 UTC: one issue opened at 1:54 PM, then a flat line](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/hf08pvm30kk9s9l4bek9.png)
+
+*The same monitor from 13:00 to 15:00 UTC: one alert at 13:54, a flat line at 14:22.*
 
 ### 5. The backtest
 
@@ -212,11 +216,11 @@ Two cautions. I designed v3 after watching v2 fail on these two faults, so this 
 
 Neither monitor flags most of the wrong answers on the Demo: 26 of 38 under the strict reading, 13 of 22 under the most forgiving. Those runs end `ok`, block no call and stay under the token threshold. Span attributes can catch an agent that is stuck or expensive. They cannot catch one that is calmly wrong; that takes scored runs, which is what the backtest joins against.
 
-Limits: these are repeated runs over 37 Demo traces, one model, two sessions. No threshold was tuned on the Demo runs.
+Limits: these are repeated runs over 37 Demo traces, one model, two sessions. The first monitor's query was fixed before any Demo run; the token threshold was not.
 
 ## Traces and Screenshots
 
-The screenshots are inline above; 2x originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). The backtest's input is in the repo too: [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json) holds what each monitor's query matched and when each monitor was open.
+The screenshots are inline above; 2x originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). The backtest's input, [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json), holds what each monitor's query matched and when each was open.
 
 One more trace: v2's fix for the 25-guess scenario. Three calls (`get_trace_summary` → `find_related_traces` → `query_service_logs`) find `inventory-worker`'s deadlock.
 

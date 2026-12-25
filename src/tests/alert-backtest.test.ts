@@ -83,4 +83,7 @@ test('backtest: the live monitor did not open for the 1,094,292-token run', asyn
   assert.equal(a.live.v1SpansFlaggedWhileLive, 0);
   // Monitor 2: three alerts on Dec 23, one matching run each.
   assert.deepEqual(a.live.monitor2.rows.map((r) => r.matchingSpans), [1, 1, 1]);
+  // Neither monitor was edited after it was created, and monitor 1 predates the first Demo run.
+  for (const m of Object.values(exp.monitors)) assert.equal(m.dateUpdated, m.dateCreated);
+  assert.ok(Date.parse(exp.monitors.monitor1.dateCreated) < Date.parse('2026-12-22T00:00:00Z'));
 });
