@@ -9,7 +9,7 @@ cover_image: https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/
 
 On Dec 22 at 13:54 UTC my Sentry monitor fired: my OpenTelemetry diagnosis agent was stuck in a loop. Twenty-eight minutes later the same agent spent **1,094,292 input tokens** in **10.8 seconds** on another fault and named the wrong service. Its span ended `ok`, the trace said **`Issues: 0`**, and the monitor stayed closed.
 
-![Sentry Agent Activity for the 1.09M-token run: 4 LLM calls, Errors 0, Issues 0, and a 30 ms tool span with tool.result_bytes 1014341](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/su8s3rcfjiq8217jvxhr.png)
+![Sentry Agent Activity for the 1.09M-token run: Errors 0, Issues 0, 1M tokens](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/su8s3rcfjiq8217jvxhr.png)
 
 *That run in Sentry: `Errors 0`, `Issues 0`, 1M tokens. The selected tool span took 30 ms. Result Size reads 32.8 kB because the agent keeps only the first 32 KB of a result on the span; `tool.result_bytes` records the full 1,014,341.*
 
@@ -19,11 +19,11 @@ So this entry does the usual things and then checks them. The agent is traced en
 
 ## TL;DR
 
-- **The failure.** A tool call that returns `200 OK` and nothing useful: empty (25 blind log queries in a row) or far too big (a 1 MB "summary"). No error, no Issue.
-- **The signal.** `tool.result_count` and `tool.result_bytes` on every `gen_ai.execute_tool` span, and two attributes on the agent span, set when the loop guard blocks a call or the step cap ends the run. A Sentry metric monitor watches those two.
+- **The failure.** A tool call that returns `200 OK` and nothing useful: empty (18 of 25 blind log queries in one run) or far too big (a 1 MB "summary"). No error, no Issue.
+- **The signal.** `tool.result_count` and `tool.result_bytes` on every `gen_ai.execute_tool` span, and two attributes on the agent span, set when the loop guard blocks a call or the step cap ends the run. A Sentry metric monitor watches the last two.
 - **On my own scenarios** it flags 26 runs, 19 of them wrong (73%). That is 19 of 56 wrong answers (34%).
-- **On faults I didn't write** (130 runs on the OpenTelemetry Demo) the pooled numbers hold: 12 runs flagged, 9 of them wrong. The breakdown doesn't. The monitor never flags the older agent (0 of 37 runs, 16 of them wrong by the strict rule), and it was live and silent for a run that cost 1,094,292 input tokens.
-- **What came out of it.** A second monitor, on input tokens, that my own scenarios could never have triggered: their largest turn used 46,021 tokens. A day later it fired three times, twice on runs I hadn't planned. And a fixed agent: 18/18 on a fresh sample of the two faults, against 1/10 before.
+- **On faults I didn't write** (130 runs on the OpenTelemetry Demo) the first number holds: 12 runs flagged, 9 of them wrong (75%). The breakdown doesn't. The monitor never flags v1, the first agent (0 of 37 runs, 16 of them wrong by the strict rule), and it was live and silent for a run that cost 1,094,292 input tokens.
+- **What came out of it.** A second monitor, on input tokens, that my own scenarios could never have triggered: their largest turn used 46,021 tokens. A day later it fired three times, twice unplanned. And a fixed agent, v3: 18/18 on a fresh sample of the two Kafka faults, where v2 got 1/10.
 
 ---
 
@@ -90,7 +90,7 @@ Each turn runs inside `Sentry.withIsolationScope()`, calls `Sentry.setConversati
 
 ### 1. The failure: 25 guesses, zero errors
 
-On one of my scenarios the request trace was entirely green. The failing `inventory-worker` ran in an orphan trace, linked to the request only by `order.id`, and v1 could filter logs only by service and trace id. It fired **25 `query_service_logs` calls in a row**. Every one returned `200 OK`; 18 came back `{"count":0,"logs":[]}`. The run burned **35,717 input tokens in 13.5 seconds**, hit the step cap and answered `unknown`. Its span ended `ok`.
+On one of my scenarios the request trace was entirely green. The failing `inventory-worker` ran in an orphan trace, linked to the request only by `order.id`, and v1 could filter logs only by service and trace id. It fired **25 `query_service_logs` calls in a row**. Every one returned `200 OK`; 18 came back `{"count":0,"logs":[]}`. The run burned **35,717 input tokens in 13.5 seconds**, hit the step cap of 8 model calls and answered `unknown`. Its span ended `ok`.
 
 ![Sentry Conversations timeline of the v1 run: 8 LLM calls, 26 tool calls, Errors 0](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/o2m58x7dkvcxs71qogv1.png)
 
@@ -113,11 +113,11 @@ v2 reads a trace's shape before it reads logs: unexplained time gaps, and produc
 
 *Explore, grouped by `gen_ai.agent.name`: input tokens and p50 latency per turn, one row per variant.*
 
-On the three independent held-out scenarios v2 only ties v1. The ablation of the five fixes and the cases where v2 loses are in the [long version](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/article-long-version.md).
+On the three held-out scenarios that were not designed alongside v2's fixes, v2 only ties v1 (9/9 each). The ablation of the five fixes and the cases where v2 loses are in the [long version](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/article-long-version.md).
 
 ### 3. From a signal to an alert
 
-Empty results predicted wrong answers. Across all seven variants (v1, v2, and v2 with each of its five fixes removed in turn; 336 runs, 56 of them wrong, one disputed scenario excluded):
+Empty results predicted wrong answers. The table covers all seven variants (v1, v2, and v2 with each of its five fixes removed in turn): 336 runs, 56 of them wrong. One scenario is excluded: its rubric is disputed, and it holds all three of v2's core misses.
 
 | Signal | Runs flagged | Of those, wrong | Share of wrong answers flagged |
 | :--- | ---: | ---: | ---: |
@@ -141,7 +141,7 @@ Then I staged a test: three v2 runs on a held-out scenario. The guard blocked a 
 
 Everything so far is my own test set. On Dec 22 I ran the frozen agents on the OpenTelemetry Demo's faults, with the [pass rule committed before the session](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/otel-demo/PREREGISTRATION.md).
 
-Where a fault leaves an error on the trace, both agents did well (v1 9/11, v2 10/11). On the two Kafka faults, where the request trace is clean, both got **0 of 4**.
+On the 11 traces where a fault leaves an error, both agents did well (v1 9/11, v2 10/11). On the 4 traces from the two Kafka faults, where the request trace is clean, each got **0 of 4**.
 
 The monitor was live the whole time. At 13:54 UTC it fired for a v2 run that was stuck on a stopped Kafka consumer until the loop guard blocked a call. At 14:22 this happened:
 
@@ -150,25 +150,25 @@ gen_ai.chat            1,212 input tokens
 execute_tool get_trace_summary      30 ms
   tool.result_bytes = 1,014,341
 gen_ai.chat          363,897 input tokens
-  2 more tool calls, both empty
+execute_tool x2                both empty
 gen_ai.chat          364,346 input tokens
-  2 more tool calls, 1 empty
+execute_tool x2                   1 empty
 gen_ai.chat          364,837 input tokens
 ```
 
 One Demo fault makes checkout publish 3,000 extra copies of each order message. v2's integrity audit listed all 6,002 linked consumer spans, so the "summary" of a 131 KB trace came back at 1 MB. The model read it three times and blamed the wrong service. The span ended `ok`, and the next runs hit the provider's rate limit.
 
-The monitor did not fire. The loop guard sets its attribute only when it *blocks* a call, and this run made five tool calls and then answered. Three of the five came back empty, so the "3 or more empty results" signal was true for this run. That is the signal I had left off the pager for being too noisy.
+The monitor did not fire. The loop guard sets its attribute only when it *blocks* a call: an exact repeat, or any call after three empty results in a row. This run made five tool calls, never more than two empty in a row, and then answered. Three of the five came back empty, so the "3 or more empty results" signal was true for this run. That is the signal I had left off the pager for being too noisy.
 
-![Sentry's loop monitor on Dec 22, 13:00 to 15:00 UTC: one issue opened at 1:54 PM, then a flat line](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/hf08pvm30kk9s9l4bek9.png)
+![Sentry's loop monitor on Dec 22: one issue opened at 1:54 PM, then a flat line](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/hf08pvm30kk9s9l4bek9.png)
 
 *The same monitor from 13:00 to 15:00 UTC: one alert at 13:54, a flat line at 14:22.*
 
 ### 5. The backtest
 
-One miss is an anecdote, so I scored the monitor like a classifier. [`npm run alert:backtest`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/src/eval/alert-backtest.ts) takes the trace ids the monitor's exact query matches in Sentry and joins them to the scored runs. The project has 742 scored runs. Sentry's query matches 59 of them, the same 59 my harness recorded as flagged. The table covers 466 runs and 38 of the 59; the rest are two reruns of my scenarios and the disputed scenario.
+One miss is an anecdote, so I scored the monitor like a classifier. [`npm run alert:backtest`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/src/eval/alert-backtest.ts) takes the trace ids the monitor's exact query matches in Sentry and joins them to the scored runs. The project has 742 scored runs. Sentry's query matches 59 of them, the same 59 my harness recorded as flagged. The table covers 466 runs and 38 of the 59; the rest are two reruns of my scenarios (153 and 102 runs) and the disputed scenario (21).
 
-"Wrong" is the strict score: the harness's in my scenarios, the pre-registered rule on the Demo (the answer must name the expected service). Demo rows pool both sessions: 30 runs on Dec 22 and 100 in the Dec 23 retest (§7).
+"Wrong" is the strict score: my harness's in my scenarios (the exact service, in every turn), the pre-registered rule on the Demo (the answer must name the expected service). Demo rows pool both sessions: 30 runs on Dec 22 and 100 in the Dec 23 retest (§7).
 
 | Where | Agent | Runs | Wrong | Flagged | Flagged and wrong |
 | :--- | :--- | ---: | ---: | ---: | ---: |
@@ -181,13 +181,13 @@ One miss is an anecdote, so I scored the monitor like a classifier. [`npm run al
 | | v3 and its 2 ablations | 50 | 6 | 5 | 2 |
 | | **all** | **130** | **38** | **12** | **9** |
 
-- **The two "all" rows look alike**, and that is the trap: 19 of 26 flagged runs are wrong against 9 of 12, and 34% of wrong answers are flagged against 24%.
+- **The two "all" rows look alike**, and that is the trap: 19 of 26 flagged runs are wrong (73%) against 9 of 12 (75%). The share of wrong answers flagged is lower, 24% against 34%.
 - **The monitor cannot see v1 on the Demo.** v1 has no loop guard, so only the step cap can flag it. In my scenarios it hit the cap 5 times. On the Demo it never did: 28 of its 37 runs made exactly two tool calls and answered, right or wrong.
 - **When it flags v2, v2 is wrong** (7 of 7), but that is only 7 of v2's 16 wrong answers.
 
-The strict rule is harsh on the Demo, where a miss is sometimes the right service under another name (`payment-service` for `payment`). Under the most forgiving reading v1 has 5 wrong answers there, not 16, and the Demo "all" row has 22 wrong, 7 of them flagged. The "Flagged" column does not move.
+The strict rule is harsh on the Demo. A miss is sometimes the right service under another name (`payment-service` for `payment`), or `checkout`, where two of the faults are injected. Counting both as right (the most forgiving reading), v1 has 5 wrong answers there, not 16, and the Demo "all" row has 22 wrong, 7 of them flagged. The "Flagged" column does not move.
 
-The sample is thin: the 12 flagged Demo runs sit on 7 distinct traces, six of them are v2 on one fault, and live they arrived as three alerts. [All four readings, and the 12 runs one by one](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/RESULTS.md).
+The sample is thin: the 12 flagged Demo runs sit on 7 distinct traces, six of the runs are v2 on one fault, and live they arrived as three alerts. [All four readings, and the 12 runs one by one](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/RESULTS.md).
 
 ### 6. The alert my own tests could not have produced
 
@@ -200,12 +200,12 @@ gen_ai.usage.input_tokens:>500000
 
 No run in my own scenarios could have triggered it, or told me I needed it: the largest agent turn there used 46,021 input tokens. The threshold came from the Dec 22 run, so that session is no test of it. Dec 23 is. On a fresh Demo session it fired three times (issue **`TRACE-DETECTIVE-2`**):
 
-- **Twice on v1 runs I hadn't planned for** (760,301 and 515,692 input tokens). v1 reads the raw trace and re-sends it on every model call. This is the agent the first monitor cannot see.
+- **Twice unplanned, on v1 runs** (760,301 and 515,692 input tokens). v1 reads the raw trace and re-sends it on every model call. This is the agent the first monitor cannot see.
 - **Once on purpose**, 8 minutes after I reproduced the flood with v2 (1,448,778 tokens).
 
 ![The token monitor on Dec 23: three spikes, and issue TRACE-DETECTIVE-2 with three open periods](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/pvc06i0ogrt280ihjsq1.png)
 
-*Times are UTC. The first two spikes are the unplanned v1 runs; the third is the deliberate v2 run.*
+*Times are UTC. The first two spikes are the unplanned v1 firings; the third is the deliberate v2 run.*
 
 It is a cost alert, not a correctness alert, though all three answers were wrong by the strict rule. And an alert is not an action. The first one fired 9 minutes after its run started; I let the retest go on and stopped it by hand about 97 minutes after that run. The stop rule is now checked by the script.
 
@@ -228,19 +228,19 @@ Two cautions. I designed v3 after watching v2 fail on these two faults, so this 
 
 ### 8. What no alert here catches
 
-Neither monitor flags most of the wrong answers on the Demo: 26 of 38 under the strict reading, 13 of 22 under the most forgiving. Those runs end `ok`, block no call and stay under the token threshold. Span attributes can catch an agent that is stuck or expensive. They cannot catch one that is calmly wrong; that takes scored runs, which is what the backtest joins against.
+Neither monitor's query matches most of the wrong answers on the Demo. Under the strict reading the first monitor's query matches 9 of the 38 and the token query 3 more, which leaves 26; under the most forgiving reading, 13 of 22 are left. Those runs end `ok`, block no call and stay under the token threshold. Span attributes can catch an agent that is stuck or expensive. They cannot catch one that is calmly wrong; that takes scored runs, which is what the backtest joins against.
 
 Limits: these are repeated runs over 37 Demo traces, one model, two sessions. The first monitor's query was fixed before any Demo run; the token threshold was not.
 
 ## Traces and Screenshots
 
-The screenshots are inline above; 2x originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/main/docs/screenshots/sentry-2026-12-21). The backtest's input, [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json), holds what each monitor's query matched and when each was open.
+The screenshots are inline above; 2x originals and the exact Explore queries are in [`docs/screenshots`](https://github.com/betayyang/trace-detective/tree/otel-demo-v3/docs/screenshots), one folder per capture date. The backtest's input, [`sentry-export.json`](https://github.com/betayyang/trace-detective/blob/otel-demo-v3/docs/alert-backtest/sentry-export.json), holds what each monitor's query matched and when each was open.
 
 Two more views. Sentry's AI Agents overview, filtered to v1 (top) and v2 (bottom), over all 17 of my scenarios × 3 repeats:
 
 ![Sentry AI Agents overview, v1 above v2: 60 agent runs each, 359 tool calls against 125](https://dev-to-uploads.s3.us-east-2.amazonaws.com/uploads/articles/m1vvngv03oz62tj683d5.png)
 
-*Sixty agent runs each (51 conversations, 9 with a second turn). v1 made 359 tool calls, 298 of them `query_service_logs`; v2 made 125.*
+*Sentry counts 60 agent runs each: 51 conversations, 9 of them with a second turn. v1 made 359 tool calls, 298 of them `query_service_logs`; v2 made 125.*
 
 And v2's fix for the 25-guess scenario: three calls (`get_trace_summary` → `find_related_traces` → `query_service_logs`) find `inventory-worker`'s deadlock.
 
