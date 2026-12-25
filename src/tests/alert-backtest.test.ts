@@ -9,20 +9,25 @@ test('service names are compared by service, not by spelling', () => {
   assert.notEqual(normaliseService('unparsed'), normaliseService('cart'));
 });
 
-test('backtest: every Sentry hit belongs to a scored run and agrees with the harness flag', async () => {
+test('backtest: every flagged trace belongs to a scored run and agrees with the harness', async () => {
   const { exp, runs } = await loadAll();
   const a = analyse(exp, runs);
   assert.equal(a.reconciliation.length, 4);
   for (const r of a.reconciliation) {
-    assert.deepEqual(r.monitor1HitsWithoutARun, [], `${r.environment}: monitor 1 hit without a scored run`);
-    assert.deepEqual(r.monitor2HitsWithoutARun, [], `${r.environment}: monitor 2 hit without a scored run`);
+    assert.deepEqual(r.monitor1FlaggedWithoutARun, [], `${r.environment}: monitor 1 flags a trace with no scored run`);
+    assert.deepEqual(r.monitor2FlaggedWithoutARun, [], `${r.environment}: monitor 2 flags a trace with no scored run`);
     assert.equal(r.monitor1AgreesWithHarness, r.scoredRuns, `${r.environment}: monitor 1 vs harness flag`);
     assert.equal(r.monitor2AgreesWithHarness, r.scoredRuns, `${r.environment}: monitor 2 vs harness tokens`);
     assert.ok(r.emptyResultsHarness <= r.emptyResultsSentry, `${r.environment}: harness counts more empty results than Sentry`);
+    if (r.perTrace) {
+      // Trace by trace: scored runs match Sentry exactly, and the surplus sits on unscored traces.
+      assert.equal(r.perTrace.scoredTracesThatDiffer, 0, `${r.environment}: empty-result counts differ on a scored trace`);
+      assert.equal(r.perTrace.emptyResultsOnUnscoredTraces, r.emptyResultsSentry - r.emptyResultsHarness);
+    }
   }
 });
 
-test('backtest: reproduces the in-sample figures published on Dec 21', async () => {
+test('backtest: reproduces the figures published on Dec 21 for my own scenarios', async () => {
   const { exp, runs } = await loadAll();
   const a = analyse(exp, runs);
   const row = (id: string) => {
@@ -30,15 +35,15 @@ test('backtest: reproduces the in-sample figures published on Dec 21', async () 
     assert.ok(r, `missing rule ${id}`);
     return r;
   };
-  // Section 7 of the article: 336 runs, 56 strict failures.
+  // 336 runs, 56 strict failures.
   assert.deepEqual([row('monitor1').shared.runs, row('monitor1').shared.wrong], [336, 56]);
-  assert.deepEqual([row('monitor1').shared.alertsOnWrong, row('monitor1').shared.alerts], [19, 26]); // 73.1% / 33.9%
-  assert.deepEqual([row('empty3').shared.alertsOnWrong, row('empty3').shared.alerts], [36, 58]); // 62.1% / 64.3%
-  assert.deepEqual([row('empty1').shared.alertsOnWrong, row('empty1').shared.alerts], [47, 110]); // 42.7% / 83.9%
-  assert.deepEqual([row('monitor1').isolated.alertsOnWrong, row('monitor1').isolated.alerts, row('monitor1').isolated.wrong], [12, 15, 34]);
-  // A 500,000-token rule cannot fire on these runs.
-  assert.equal(row('monitor2').shared.alerts, 0);
-  assert.equal(row('monitor2').isolated.alerts, 0);
+  assert.deepEqual([row('monitor1').shared.flaggedAndWrong, row('monitor1').shared.flagged], [19, 26]); // 73.1% / 33.9%
+  assert.deepEqual([row('empty3').shared.flaggedAndWrong, row('empty3').shared.flagged], [36, 58]); // 62.1% / 64.3%
+  assert.deepEqual([row('empty1').shared.flaggedAndWrong, row('empty1').shared.flagged], [47, 110]); // 42.7% / 83.9%
+  assert.deepEqual([row('monitor1').isolated.flaggedAndWrong, row('monitor1').isolated.flagged, row('monitor1').isolated.wrong], [12, 15, 34]);
+  // A 500,000-token rule has nothing to flag on these runs.
+  assert.equal(row('monitor2').shared.flagged, 0);
+  assert.equal(row('monitor2').isolated.flagged, 0);
 });
 
 test('backtest: monitor 1 on the Demo faults, under every reading', async () => {
@@ -47,9 +52,9 @@ test('backtest: monitor 1 on the Demo faults, under every reading', async () => 
   const m1 = a.forward.find((x) => x.rule === 'monitor1');
   assert.ok(m1);
   assert.equal(a.demoRuns, 130);
-  assert.equal(m1.byReading.strict.alerts, 12);
+  assert.equal(m1.byReading.strict.flagged, 12);
   assert.deepEqual(
-    [m1.byReading.strict.alertsOnWrong, m1.byReading.lenient.alertsOnWrong, m1.byReading.byService.alertsOnWrong, m1.byReading.forgiving.alertsOnWrong],
+    [m1.byReading.strict.flaggedAndWrong, m1.byReading.lenient.flaggedAndWrong, m1.byReading.byService.flaggedAndWrong, m1.byReading.forgiving.flaggedAndWrong],
     [9, 7, 9, 7],
   );
   assert.deepEqual(
@@ -58,9 +63,24 @@ test('backtest: monitor 1 on the Demo faults, under every reading', async () => 
   );
   const v1 = a.byVersion.find((x) => x.version === 'v1');
   assert.ok(v1);
-  assert.deepEqual([v1.runs, v1.monitor1Alerts], [37, 0]);
-  // The 1,094,292-token run: monitor 2's query matches it, monitor 1's does not.
-  const flood = a.monitor2Hits.find((h) => h.inputTokens === 1_094_292);
-  assert.ok(flood);
-  assert.equal(flood.monitor1AlsoFired, false);
+  assert.deepEqual([v1.runs, v1.monitor1Flagged], [37, 0]);
+});
+
+test('backtest: the live monitor did not open for the 1,094,292-token run', async () => {
+  const { exp, runs } = await loadAll();
+  const a = analyse(exp, runs);
+  // Every span the query matched while the monitor was live led to an alert, so the monitor was working.
+  assert.equal(a.live.monitor1.spansWithoutAnAlert.length, 0);
+  assert.equal(a.live.monitor1.rows.length, 6);
+  assert.ok(a.live.monitor1.rows.every((r) => r.matchingSpans > 0), 'an alert with no matching span');
+  // The flood run: Dec 22 14:22Z, no alert, query does not match, yet three empty tool results.
+  assert.equal(a.live.flood.started, '2026-12-22T14:22:19Z');
+  assert.equal(a.live.flood.flaggedByMonitor1, false);
+  assert.equal(a.live.flood.monitor1OpenAtThatTime, false);
+  assert.equal(a.live.flood.emptyToolResults, 3);
+  assert.deepEqual(a.live.flood.lastMonitor1AlertBefore, ['2026-12-22T13:54:42Z', '2026-12-22T13:59:24Z']);
+  // No v1 span ever matched.
+  assert.equal(a.live.v1SpansFlaggedWhileLive, 0);
+  // Monitor 2: three alerts on Dec 23, one matching run each.
+  assert.deepEqual(a.live.monitor2.rows.map((r) => r.matchingSpans), [1, 1, 1]);
 });

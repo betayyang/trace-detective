@@ -5,17 +5,18 @@
       "scoredRuns": 510,
       "scoredTraces": 600,
       "sentryAgentSpans": 601,
-      "unscored": "1 aborted dry run",
-      "monitor1Hits": 42,
-      "monitor1HitsWithoutARun": [],
+      "unscored": "1 aborted dry run.",
+      "monitor1Flagged": 42,
+      "monitor1FlaggedWithoutARun": [],
       "monitor1AgreesWithHarness": 510,
-      "monitor2Hits": 0,
-      "monitor2HitsWithoutARun": [],
+      "monitor2Flagged": 0,
+      "monitor2FlaggedWithoutARun": [],
       "monitor2AgreesWithHarness": 510,
       "emptyResultsHarness": 687,
       "emptyResultsSentry": 687,
       "turnsWithEmptyHarness": 195,
       "tracesWithEmptySentry": 195,
+      "perTrace": null,
       "maxInputTokensSentry": 46021
     },
     {
@@ -23,17 +24,22 @@
       "scoredRuns": 30,
       "scoredTraces": 30,
       "sentryAgentSpans": 56,
-      "unscored": "15 pilot spans at 12:44-12:46Z on Dec 22, before the pre-registration commit (the pre-registration excludes the pilot), and 11 error spans at 14:22Z from the six runs that died on HTTP 429 (the runner retries)",
-      "monitor1Hits": 1,
-      "monitor1HitsWithoutARun": [],
+      "unscored": "15 spans at 12:44-12:46Z on Dec 22 are the paymentFailure pilot (3 traces, three passes, conversation ids otel-demo-paymentFailure-*), which the pre-registration excludes. 11 error spans at 14:22Z are first and second attempts of the six runs that failed with HTTP 429 (conversation ids end in -a1 and -a2).",
+      "monitor1Flagged": 1,
+      "monitor1FlaggedWithoutARun": [],
       "monitor1AgreesWithHarness": 30,
-      "monitor2Hits": 1,
-      "monitor2HitsWithoutARun": [],
+      "monitor2Flagged": 1,
+      "monitor2FlaggedWithoutARun": [],
       "monitor2AgreesWithHarness": 30,
       "emptyResultsHarness": 21,
       "emptyResultsSentry": 26,
       "turnsWithEmptyHarness": 10,
       "tracesWithEmptySentry": 11,
+      "perTrace": {
+        "scoredTracesThatDiffer": 0,
+        "unscoredTraces": 1,
+        "emptyResultsOnUnscoredTraces": 5
+      },
       "maxInputTokensSentry": 1094292
     },
     {
@@ -41,17 +47,18 @@
       "scoredRuns": 102,
       "scoredTraces": 120,
       "sentryAgentSpans": 121,
-      "unscored": "1 smoke run",
-      "monitor1Hits": 5,
-      "monitor1HitsWithoutARun": [],
+      "unscored": "1 smoke run.",
+      "monitor1Flagged": 5,
+      "monitor1FlaggedWithoutARun": [],
       "monitor1AgreesWithHarness": 102,
-      "monitor2Hits": 0,
-      "monitor2HitsWithoutARun": [],
+      "monitor2Flagged": 0,
+      "monitor2FlaggedWithoutARun": [],
       "monitor2AgreesWithHarness": 102,
       "emptyResultsHarness": 50,
       "emptyResultsSentry": 50,
       "turnsWithEmptyHarness": 17,
       "tracesWithEmptySentry": 17,
+      "perTrace": null,
       "maxInputTokensSentry": 17130
     },
     {
@@ -59,18 +66,142 @@
       "scoredRuns": 100,
       "scoredTraces": 100,
       "sentryAgentSpans": 102,
-      "unscored": "2 failed attempts",
-      "monitor1Hits": 11,
-      "monitor1HitsWithoutARun": [],
+      "unscored": "2 failed attempts.",
+      "monitor1Flagged": 11,
+      "monitor1FlaggedWithoutARun": [],
       "monitor1AgreesWithHarness": 100,
-      "monitor2Hits": 3,
-      "monitor2HitsWithoutARun": [],
+      "monitor2Flagged": 3,
+      "monitor2FlaggedWithoutARun": [],
       "monitor2AgreesWithHarness": 100,
       "emptyResultsHarness": 113,
       "emptyResultsSentry": 122,
       "turnsWithEmptyHarness": 54,
       "tracesWithEmptySentry": 56,
+      "perTrace": {
+        "scoredTracesThatDiffer": 0,
+        "unscoredTraces": 2,
+        "emptyResultsOnUnscoredTraces": 9
+      },
       "maxInputTokensSentry": 1448778
+    }
+  ],
+  "sameAgent": [
+    {
+      "version": "v1",
+      "where": "My scenarios, Dec 21",
+      "runs": 48,
+      "wrong": [
+        26,
+        25
+      ],
+      "flagged": 5,
+      "flaggedByStepCap": 5,
+      "flaggedAndWrong": [
+        5,
+        5
+      ]
+    },
+    {
+      "version": "v1",
+      "where": "Demo faults, Dec 22 and 23",
+      "runs": 37,
+      "wrong": [
+        16,
+        12,
+        9,
+        5
+      ],
+      "flagged": 0,
+      "flaggedByStepCap": 0,
+      "flaggedAndWrong": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "version": "v2",
+      "where": "My scenarios, Dec 21",
+      "runs": 48,
+      "wrong": [
+        3,
+        3
+      ],
+      "flagged": 4,
+      "flaggedByStepCap": 0,
+      "flaggedAndWrong": [
+        2,
+        2
+      ]
+    },
+    {
+      "version": "v2",
+      "where": "My scenarios rerun, Dec 23",
+      "runs": 48,
+      "wrong": [
+        4,
+        4
+      ],
+      "flagged": 3,
+      "flaggedByStepCap": 0,
+      "flaggedAndWrong": [
+        1,
+        1
+      ]
+    },
+    {
+      "version": "v2",
+      "where": "Demo faults, Dec 22 and 23",
+      "runs": 43,
+      "wrong": [
+        16,
+        16,
+        16,
+        13
+      ],
+      "flagged": 7,
+      "flaggedByStepCap": 1,
+      "flaggedAndWrong": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    {
+      "version": "v3",
+      "where": "My scenarios rerun, Dec 23",
+      "runs": 48,
+      "wrong": [
+        3,
+        3
+      ],
+      "flagged": 2,
+      "flaggedByStepCap": 0,
+      "flaggedAndWrong": [
+        1,
+        1
+      ]
+    },
+    {
+      "version": "v3",
+      "where": "Demo faults, Dec 22 and 23",
+      "runs": 36,
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "flagged": 1,
+      "flaggedByStepCap": 0,
+      "flaggedAndWrong": [
+        0,
+        0,
+        0,
+        0
+      ]
     }
   ],
   "inSample": [
@@ -79,26 +210,20 @@
       "shared": {
         "runs": 336,
         "wrong": 56,
-        "alerts": 26,
-        "alertsOnWrong": 19,
-        "precision": 0.7307692307692307,
-        "recall": 0.3392857142857143
+        "flagged": 26,
+        "flaggedAndWrong": 19
       },
       "isolated": {
         "runs": 144,
         "wrong": 34,
-        "alerts": 15,
-        "alertsOnWrong": 12,
-        "precision": 0.8,
-        "recall": 0.35294117647058826
+        "flagged": 15,
+        "flaggedAndWrong": 12
       },
       "rerunDec23": {
         "runs": 96,
         "wrong": 7,
-        "alerts": 5,
-        "alertsOnWrong": 2,
-        "precision": 0.4,
-        "recall": 0.2857142857142857
+        "flagged": 5,
+        "flaggedAndWrong": 2
       }
     },
     {
@@ -106,26 +231,20 @@
       "shared": {
         "runs": 336,
         "wrong": 56,
-        "alerts": 58,
-        "alertsOnWrong": 36,
-        "precision": 0.6206896551724138,
-        "recall": 0.6428571428571429
+        "flagged": 58,
+        "flaggedAndWrong": 36
       },
       "isolated": {
         "runs": 144,
         "wrong": 34,
-        "alerts": 37,
-        "alertsOnWrong": 24,
-        "precision": 0.6486486486486487,
-        "recall": 0.7058823529411765
+        "flagged": 37,
+        "flaggedAndWrong": 24
       },
       "rerunDec23": {
         "runs": 96,
         "wrong": 7,
-        "alerts": 10,
-        "alertsOnWrong": 6,
-        "precision": 0.6,
-        "recall": 0.8571428571428571
+        "flagged": 10,
+        "flaggedAndWrong": 6
       }
     },
     {
@@ -133,26 +252,20 @@
       "shared": {
         "runs": 336,
         "wrong": 56,
-        "alerts": 110,
-        "alertsOnWrong": 47,
-        "precision": 0.42727272727272725,
-        "recall": 0.8392857142857143
+        "flagged": 110,
+        "flaggedAndWrong": 47
       },
       "isolated": {
         "runs": 144,
         "wrong": 34,
-        "alerts": 63,
-        "alertsOnWrong": 31,
-        "precision": 0.49206349206349204,
-        "recall": 0.9117647058823529
+        "flagged": 63,
+        "flaggedAndWrong": 31
       },
       "rerunDec23": {
         "runs": 96,
         "wrong": 7,
-        "alerts": 17,
-        "alertsOnWrong": 7,
-        "precision": 0.4117647058823529,
-        "recall": 1
+        "flagged": 17,
+        "flaggedAndWrong": 7
       }
     },
     {
@@ -160,26 +273,20 @@
       "shared": {
         "runs": 336,
         "wrong": 56,
-        "alerts": 0,
-        "alertsOnWrong": 0,
-        "precision": null,
-        "recall": 0
+        "flagged": 0,
+        "flaggedAndWrong": 0
       },
       "isolated": {
         "runs": 144,
         "wrong": 34,
-        "alerts": 0,
-        "alertsOnWrong": 0,
-        "precision": null,
-        "recall": 0
+        "flagged": 0,
+        "flaggedAndWrong": 0
       },
       "rerunDec23": {
         "runs": 96,
         "wrong": 7,
-        "alerts": 0,
-        "alertsOnWrong": 0,
-        "precision": null,
-        "recall": 0
+        "flagged": 0,
+        "flaggedAndWrong": 0
       }
     }
   ],
@@ -191,34 +298,26 @@
         "strict": {
           "runs": 130,
           "wrong": 38,
-          "alerts": 12,
-          "alertsOnWrong": 9,
-          "precision": 0.75,
-          "recall": 0.23684210526315788
+          "flagged": 12,
+          "flaggedAndWrong": 9
         },
         "lenient": {
           "runs": 130,
           "wrong": 32,
-          "alerts": 12,
-          "alertsOnWrong": 7,
-          "precision": 0.5833333333333334,
-          "recall": 0.21875
+          "flagged": 12,
+          "flaggedAndWrong": 7
         },
         "byService": {
           "runs": 130,
           "wrong": 31,
-          "alerts": 12,
-          "alertsOnWrong": 9,
-          "precision": 0.75,
-          "recall": 0.2903225806451613
+          "flagged": 12,
+          "flaggedAndWrong": 9
         },
         "forgiving": {
           "runs": 130,
           "wrong": 22,
-          "alerts": 12,
-          "alertsOnWrong": 7,
-          "precision": 0.5833333333333334,
-          "recall": 0.3181818181818182
+          "flagged": 12,
+          "flaggedAndWrong": 7
         }
       }
     },
@@ -229,34 +328,26 @@
         "strict": {
           "runs": 130,
           "wrong": 38,
-          "alerts": 23,
-          "alertsOnWrong": 16,
-          "precision": 0.6956521739130435,
-          "recall": 0.42105263157894735
+          "flagged": 23,
+          "flaggedAndWrong": 16
         },
         "lenient": {
           "runs": 130,
           "wrong": 32,
-          "alerts": 23,
-          "alertsOnWrong": 14,
-          "precision": 0.6086956521739131,
-          "recall": 0.4375
+          "flagged": 23,
+          "flaggedAndWrong": 14
         },
         "byService": {
           "runs": 130,
           "wrong": 31,
-          "alerts": 23,
-          "alertsOnWrong": 15,
-          "precision": 0.6521739130434783,
-          "recall": 0.4838709677419355
+          "flagged": 23,
+          "flaggedAndWrong": 15
         },
         "forgiving": {
           "runs": 130,
           "wrong": 22,
-          "alerts": 23,
-          "alertsOnWrong": 13,
-          "precision": 0.5652173913043478,
-          "recall": 0.5909090909090909
+          "flagged": 23,
+          "flaggedAndWrong": 13
         }
       }
     },
@@ -267,34 +358,26 @@
         "strict": {
           "runs": 130,
           "wrong": 38,
-          "alerts": 64,
-          "alertsOnWrong": 26,
-          "precision": 0.40625,
-          "recall": 0.6842105263157895
+          "flagged": 64,
+          "flaggedAndWrong": 26
         },
         "lenient": {
           "runs": 130,
           "wrong": 32,
-          "alerts": 64,
-          "alertsOnWrong": 23,
-          "precision": 0.359375,
-          "recall": 0.71875
+          "flagged": 64,
+          "flaggedAndWrong": 23
         },
         "byService": {
           "runs": 130,
           "wrong": 31,
-          "alerts": 64,
-          "alertsOnWrong": 25,
-          "precision": 0.390625,
-          "recall": 0.8064516129032258
+          "flagged": 64,
+          "flaggedAndWrong": 25
         },
         "forgiving": {
           "runs": 130,
           "wrong": 22,
-          "alerts": 64,
-          "alertsOnWrong": 22,
-          "precision": 0.34375,
-          "recall": 1
+          "flagged": 64,
+          "flaggedAndWrong": 22
         }
       }
     },
@@ -305,34 +388,26 @@
         "strict": {
           "runs": 100,
           "wrong": 27,
-          "alerts": 3,
-          "alertsOnWrong": 3,
-          "precision": 1,
-          "recall": 0.1111111111111111
+          "flagged": 3,
+          "flaggedAndWrong": 3
         },
         "lenient": {
           "runs": 100,
           "wrong": 22,
-          "alerts": 3,
-          "alertsOnWrong": 3,
-          "precision": 1,
-          "recall": 0.13636363636363635
+          "flagged": 3,
+          "flaggedAndWrong": 3
         },
         "byService": {
           "runs": 100,
           "wrong": 22,
-          "alerts": 3,
-          "alertsOnWrong": 2,
-          "precision": 0.6666666666666666,
-          "recall": 0.09090909090909091
+          "flagged": 3,
+          "flaggedAndWrong": 2
         },
         "forgiving": {
           "runs": 100,
           "wrong": 15,
-          "alerts": 3,
-          "alertsOnWrong": 2,
-          "precision": 0.6666666666666666,
-          "recall": 0.13333333333333333
+          "flagged": 3,
+          "flaggedAndWrong": 2
         }
       }
     }
@@ -341,74 +416,74 @@
     {
       "version": "v1",
       "runs": 37,
-      "wrong": {
-        "strict": 16,
-        "lenient": 12,
-        "byService": 9,
-        "forgiving": 5
-      },
-      "monitor1Alerts": 0,
-      "monitor1AlertsOnWrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor2Alerts": 2
+      "wrong": [
+        16,
+        12,
+        9,
+        5
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedAndWrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor2Flagged": 2
     },
     {
       "version": "v2",
       "runs": 43,
-      "wrong": {
-        "strict": 16,
-        "lenient": 16,
-        "byService": 16,
-        "forgiving": 13
-      },
-      "monitor1Alerts": 7,
-      "monitor1AlertsOnWrong": {
-        "strict": 7,
-        "lenient": 7,
-        "byService": 7,
-        "forgiving": 7
-      },
-      "monitor2Alerts": 2
+      "wrong": [
+        16,
+        16,
+        16,
+        13
+      ],
+      "monitor1Flagged": 7,
+      "monitor1FlaggedAndWrong": [
+        7,
+        7,
+        7,
+        7
+      ],
+      "monitor2Flagged": 2
     },
     {
       "version": "v3",
       "runs": 36,
-      "wrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 1,
-      "monitor1AlertsOnWrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor2Alerts": 0
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor1Flagged": 1,
+      "monitor1FlaggedAndWrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor2Flagged": 0
     },
     {
       "version": "v3 knock-outs",
       "runs": 14,
-      "wrong": {
-        "strict": 6,
-        "lenient": 4,
-        "byService": 6,
-        "forgiving": 4
-      },
-      "monitor1Alerts": 4,
-      "monitor1AlertsOnWrong": {
-        "strict": 2,
-        "lenient": 0,
-        "byService": 2,
-        "forgiving": 0
-      },
-      "monitor2Alerts": 0
+      "wrong": [
+        6,
+        4,
+        6,
+        4
+      ],
+      "monitor1Flagged": 4,
+      "monitor1FlaggedAndWrong": [
+        2,
+        0,
+        2,
+        0
+      ],
+      "monitor2Flagged": 0
     }
   ],
   "byFault": [
@@ -416,134 +491,313 @@
       "flag": "adFailure",
       "runs": 15,
       "distinctTraces": 6,
-      "wrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 0,
-      "monitor2Alerts": 0,
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedTraces": 0,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 1
     },
     {
       "flag": "cartFailure",
       "runs": 15,
       "distinctTraces": 6,
-      "wrong": {
-        "strict": 1,
-        "lenient": 1,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 0,
-      "monitor2Alerts": 0,
+      "wrong": [
+        1,
+        1,
+        0,
+        0
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedTraces": 0,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 0
     },
     {
       "flag": "intlShippingSlowdown",
       "runs": 9,
       "distinctTraces": 1,
-      "wrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 1,
-      "monitor2Alerts": 0,
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor1Flagged": 1,
+      "monitor1FlaggedTraces": 1,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 1
     },
     {
       "flag": "kafkaConsumerDead",
       "runs": 33,
       "distinctTraces": 6,
-      "wrong": {
-        "strict": 20,
-        "lenient": 20,
-        "byService": 19,
-        "forgiving": 19
-      },
-      "monitor1Alerts": 7,
-      "monitor2Alerts": 2,
+      "wrong": [
+        20,
+        20,
+        19,
+        19
+      ],
+      "monitor1Flagged": 7,
+      "monitor1FlaggedTraces": 4,
+      "monitor2Flagged": 2,
       "threeOrMoreEmpty": 16
     },
     {
       "flag": "kafkaQueueProblems",
       "runs": 21,
       "distinctTraces": 4,
-      "wrong": {
-        "strict": 9,
-        "lenient": 3,
-        "byService": 9,
-        "forgiving": 3
-      },
-      "monitor1Alerts": 4,
-      "monitor2Alerts": 2,
+      "wrong": [
+        9,
+        3,
+        9,
+        3
+      ],
+      "monitor1Flagged": 4,
+      "monitor1FlaggedTraces": 2,
+      "monitor2Flagged": 2,
       "threeOrMoreEmpty": 5
     },
     {
       "flag": "paymentFailure",
       "runs": 13,
       "distinctTraces": 5,
-      "wrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 0,
-      "monitor2Alerts": 0,
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedTraces": 0,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 0
     },
     {
       "flag": "paymentUnreachable",
       "runs": 15,
       "distinctTraces": 6,
-      "wrong": {
-        "strict": 8,
-        "lenient": 8,
-        "byService": 3,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 0,
-      "monitor2Alerts": 0,
+      "wrong": [
+        8,
+        8,
+        3,
+        0
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedTraces": 0,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 0
     },
     {
       "flag": "productCatalogFailure",
       "runs": 9,
       "distinctTraces": 3,
-      "wrong": {
-        "strict": 0,
-        "lenient": 0,
-        "byService": 0,
-        "forgiving": 0
-      },
-      "monitor1Alerts": 0,
-      "monitor2Alerts": 0,
+      "wrong": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "monitor1Flagged": 0,
+      "monitor1FlaggedTraces": 0,
+      "monitor2Flagged": 0,
       "threeOrMoreEmpty": 0
     }
   ],
+  "flaggedDemoRuns": [
+    {
+      "session": "Dec 22",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "5f04a097",
+      "by": "loop guard",
+      "inputTokens": 69448,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v3",
+      "fault": "kafkaConsumerDead",
+      "trace": "e68d9c79",
+      "by": "loop guard",
+      "inputTokens": 60553,
+      "wrong": {
+        "strict": false,
+        "lenient": false,
+        "byService": false,
+        "forgiving": false
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "90a38b23",
+      "by": "loop guard",
+      "inputTokens": 84703,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "e68d9c79",
+      "by": "step cap",
+      "inputTokens": 93595,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "24cc258d",
+      "by": "loop guard",
+      "inputTokens": 79547,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "90a38b23",
+      "by": "loop guard",
+      "inputTokens": 66441,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaConsumerDead",
+      "trace": "e68d9c79",
+      "by": "loop guard",
+      "inputTokens": 51544,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v3-no-lag",
+      "fault": "kafkaQueueProblems",
+      "trace": "169a59f5",
+      "by": "loop guard",
+      "inputTokens": 38599,
+      "wrong": {
+        "strict": true,
+        "lenient": false,
+        "byService": true,
+        "forgiving": false
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v3-no-rules",
+      "fault": "kafkaQueueProblems",
+      "trace": "169a59f5",
+      "by": "loop guard",
+      "inputTokens": 37916,
+      "wrong": {
+        "strict": false,
+        "lenient": false,
+        "byService": false,
+        "forgiving": false
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v3-no-lag",
+      "fault": "kafkaQueueProblems",
+      "trace": "ede8fffc",
+      "by": "loop guard",
+      "inputTokens": 38556,
+      "wrong": {
+        "strict": true,
+        "lenient": false,
+        "byService": true,
+        "forgiving": false
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v3-no-rules",
+      "fault": "intlShippingSlowdown",
+      "trace": "dac9e780",
+      "by": "loop guard",
+      "inputTokens": 91818,
+      "wrong": {
+        "strict": false,
+        "lenient": false,
+        "byService": false,
+        "forgiving": false
+      }
+    },
+    {
+      "session": "Dec 23",
+      "version": "v2",
+      "fault": "kafkaQueueProblems",
+      "trace": "169a59f5",
+      "by": "loop guard",
+      "inputTokens": 1448778,
+      "wrong": {
+        "strict": true,
+        "lenient": true,
+        "byService": true,
+        "forgiving": true
+      }
+    }
+  ],
+  "flaggedDemoTraces": 7,
   "quiet": {
     "strict": {
       "wrong": 38,
-      "noMonitorFired": 26,
+      "notFlagged": 26,
       "noEmptyResultEither": 12
     },
     "lenient": {
       "wrong": 32,
-      "noMonitorFired": 22,
+      "notFlagged": 22,
       "noEmptyResultEither": 9
     },
     "byService": {
       "wrong": 31,
-      "noMonitorFired": 20,
+      "notFlagged": 20,
       "noEmptyResultEither": 6
     },
     "forgiving": {
       "wrong": 22,
-      "noMonitorFired": 13,
+      "notFlagged": 13,
       "noEmptyResultEither": 0
     }
   },
@@ -553,7 +807,8 @@
       "version": "v2",
       "fault": "kafkaQueueProblems",
       "inputTokens": 1094292,
-      "monitor1AlsoFired": false,
+      "emptyToolResults": 3,
+      "monitor1AlsoFlagged": false,
       "wrong": {
         "strict": true,
         "lenient": true,
@@ -566,7 +821,8 @@
       "version": "v1",
       "fault": "kafkaConsumerDead",
       "inputTokens": 760301,
-      "monitor1AlsoFired": false,
+      "emptyToolResults": 4,
+      "monitor1AlsoFlagged": false,
       "wrong": {
         "strict": true,
         "lenient": true,
@@ -579,7 +835,8 @@
       "version": "v1",
       "fault": "kafkaConsumerDead",
       "inputTokens": 515692,
-      "monitor1AlsoFired": false,
+      "emptyToolResults": 3,
+      "monitor1AlsoFlagged": false,
       "wrong": {
         "strict": true,
         "lenient": true,
@@ -592,7 +849,8 @@
       "version": "v2",
       "fault": "kafkaQueueProblems",
       "inputTokens": 1448778,
-      "monitor1AlsoFired": true,
+      "emptyToolResults": 3,
+      "monitor1AlsoFlagged": true,
       "wrong": {
         "strict": true,
         "lenient": true,
@@ -601,7 +859,192 @@
       }
     }
   ],
+  "live": {
+    "monitor1": {
+      "rows": [
+        {
+          "opened": "2026-12-21T10:10:43Z",
+          "closed": "2026-12-21T10:17:29Z",
+          "environments": [
+            "alert-smoke"
+          ],
+          "matchingSpans": 2,
+          "agents": [
+            "v2"
+          ],
+          "scoredRuns": 0,
+          "wrong": []
+        },
+        {
+          "opened": "2026-12-21T14:50:56Z",
+          "closed": "2026-12-21T14:59:57Z",
+          "environments": [
+            "eval-dynamic-hint"
+          ],
+          "matchingSpans": 10,
+          "agents": [
+            "v2-dynamic-hint",
+            "v2"
+          ],
+          "scoredRuns": 0,
+          "wrong": []
+        },
+        {
+          "opened": "2026-12-22T13:54:42Z",
+          "closed": "2026-12-22T13:59:24Z",
+          "environments": [
+            "otel-demo-probe"
+          ],
+          "matchingSpans": 1,
+          "agents": [
+            "v2"
+          ],
+          "scoredRuns": 1,
+          "wrong": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "opened": "2026-12-23T03:20:42Z",
+          "closed": "2026-12-23T03:31:35Z",
+          "environments": [
+            "otel-demo-v3-matrix"
+          ],
+          "matchingSpans": 5,
+          "agents": [
+            "v2",
+            "v3"
+          ],
+          "scoredRuns": 5,
+          "wrong": [
+            2,
+            2
+          ]
+        },
+        {
+          "opened": "2026-12-23T03:53:22Z",
+          "closed": "2026-12-23T03:58:49Z",
+          "environments": [
+            "otel-demo-v3-retest"
+          ],
+          "matchingSpans": 1,
+          "agents": [
+            "v3"
+          ],
+          "scoredRuns": 1,
+          "wrong": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "opened": "2026-12-23T05:41:20Z",
+          "closed": "2026-12-23T05:52:31Z",
+          "environments": [
+            "otel-demo-v3-retest"
+          ],
+          "matchingSpans": 10,
+          "agents": [
+            "v2",
+            "v3-no-lag",
+            "v3-no-rules"
+          ],
+          "scoredRuns": 10,
+          "wrong": [
+            8,
+            6,
+            8,
+            6
+          ]
+        }
+      ],
+      "spansWithoutAnAlert": []
+    },
+    "monitor2": {
+      "rows": [
+        {
+          "opened": "2026-12-23T04:03:04Z",
+          "closed": "2026-12-23T04:08:39Z",
+          "environments": [
+            "otel-demo-v3-retest"
+          ],
+          "matchingSpans": 1,
+          "agents": [
+            "v1"
+          ],
+          "scoredRuns": 1,
+          "wrong": [
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "opened": "2026-12-23T05:29:09Z",
+          "closed": "2026-12-23T05:29:23Z",
+          "environments": [
+            "otel-demo-v3-retest"
+          ],
+          "matchingSpans": 1,
+          "agents": [
+            "v1"
+          ],
+          "scoredRuns": 1,
+          "wrong": [
+            1,
+            1,
+            0,
+            0
+          ]
+        },
+        {
+          "opened": "2026-12-23T05:53:12Z",
+          "closed": "2026-12-23T05:57:11Z",
+          "environments": [
+            "otel-demo-v3-retest"
+          ],
+          "matchingSpans": 1,
+          "agents": [
+            "v2"
+          ],
+          "scoredRuns": 1,
+          "wrong": [
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      ],
+      "spansWithoutAnAlert": [
+        {
+          "start": "2026-12-22T14:22:19Z",
+          "environment": "otel-demo-probe",
+          "agent": "v2",
+          "trace8": "b66ad822"
+        }
+      ]
+    },
+    "flood": {
+      "started": "2026-12-22T14:22:19Z",
+      "flaggedByMonitor1": false,
+      "emptyToolResults": 3,
+      "lastMonitor1AlertBefore": [
+        "2026-12-22T13:54:42Z",
+        "2026-12-22T13:59:24Z"
+      ],
+      "monitor1OpenAtThatTime": false
+    },
+    "v1SpansFlaggedWhileLive": 0
+  },
   "untypedQueryHits": 0,
+  "typedQueryHits": 59,
   "demoRuns": 130,
   "demoDistinctTraces": 37
 }

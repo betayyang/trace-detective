@@ -90,6 +90,185 @@
           "67fc0116959c4fb2afc0620340aaa160",
           "c86bb89aa9314f9d96fc73cdd7123092"
         ]
+      },
+      "matchesWhileLive": {
+        "note": "Every span the query matches from 2026-12-21T10:00:00Z to 2026-12-24T00:00:00Z, any environment. Columns: span start, environment, agent, first 8 characters of the trace id.",
+        "spans": [
+          [
+            "2026-12-21T10:04:51Z",
+            "alert-smoke",
+            "v2",
+            "67febc84"
+          ],
+          [
+            "2026-12-21T10:05:00Z",
+            "alert-smoke",
+            "v2",
+            "e20645d6"
+          ],
+          [
+            "2026-12-21T14:43:06Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "4f2f3518"
+          ],
+          [
+            "2026-12-21T14:43:18Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "40ee5284"
+          ],
+          [
+            "2026-12-21T14:45:06Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "ff54baec"
+          ],
+          [
+            "2026-12-21T14:47:01Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "8a57c153"
+          ],
+          [
+            "2026-12-21T14:47:18Z",
+            "eval-dynamic-hint",
+            "v2",
+            "914a979f"
+          ],
+          [
+            "2026-12-21T14:47:31Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "4b715383"
+          ],
+          [
+            "2026-12-21T14:47:44Z",
+            "eval-dynamic-hint",
+            "v2",
+            "1552cad8"
+          ],
+          [
+            "2026-12-21T14:47:55Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "f7bd9298"
+          ],
+          [
+            "2026-12-21T14:48:08Z",
+            "eval-dynamic-hint",
+            "v2",
+            "c351efeb"
+          ],
+          [
+            "2026-12-21T14:48:18Z",
+            "eval-dynamic-hint",
+            "v2-dynamic-hint",
+            "3f99d133"
+          ],
+          [
+            "2026-12-22T13:50:00Z",
+            "otel-demo-probe",
+            "v2",
+            "18ffc26b"
+          ],
+          [
+            "2026-12-23T03:17:50Z",
+            "otel-demo-v3-matrix",
+            "v2",
+            "f0bd421e"
+          ],
+          [
+            "2026-12-23T03:17:59Z",
+            "otel-demo-v3-matrix",
+            "v3",
+            "70b3f0c0"
+          ],
+          [
+            "2026-12-23T03:20:46Z",
+            "otel-demo-v3-matrix",
+            "v3",
+            "d29aa21e"
+          ],
+          [
+            "2026-12-23T03:20:56Z",
+            "otel-demo-v3-matrix",
+            "v2",
+            "d9ca43bf"
+          ],
+          [
+            "2026-12-23T03:23:34Z",
+            "otel-demo-v3-matrix",
+            "v2",
+            "b05a53e0"
+          ],
+          [
+            "2026-12-23T03:50:58Z",
+            "otel-demo-v3-retest",
+            "v3",
+            "462a75af"
+          ],
+          [
+            "2026-12-23T05:38:18Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "b86b428d"
+          ],
+          [
+            "2026-12-23T05:38:32Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "0749b1bd"
+          ],
+          [
+            "2026-12-23T05:40:41Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "16752878"
+          ],
+          [
+            "2026-12-23T05:40:50Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "bf9a2c60"
+          ],
+          [
+            "2026-12-23T05:41:01Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "3433227f"
+          ],
+          [
+            "2026-12-23T05:43:00Z",
+            "otel-demo-v3-retest",
+            "v3-no-lag",
+            "cf36241e"
+          ],
+          [
+            "2026-12-23T05:43:10Z",
+            "otel-demo-v3-retest",
+            "v3-no-rules",
+            "e21e644e"
+          ],
+          [
+            "2026-12-23T05:43:31Z",
+            "otel-demo-v3-retest",
+            "v3-no-lag",
+            "81b3ae0e"
+          ],
+          [
+            "2026-12-23T05:43:55Z",
+            "otel-demo-v3-retest",
+            "v3-no-rules",
+            "67fc0116"
+          ],
+          [
+            "2026-12-23T05:44:46Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "c86bb89a"
+          ]
+        ]
       }
     },
     "monitor1_untyped": {
@@ -129,6 +308,39 @@
           [
             "c86bb89aa9314f9d96fc73cdd7123092",
             1448778
+          ]
+        ]
+      },
+      "matchTimes": {
+        "note": "Span start and duration (ms) of every agent span above 500,000 input tokens, any environment, 2026-12-20 to 2026-12-25.",
+        "spans": [
+          [
+            "2026-12-22T14:22:19Z",
+            "otel-demo-probe",
+            "v2",
+            "b66ad822",
+            10840
+          ],
+          [
+            "2026-12-23T03:54:19Z",
+            "otel-demo-v3-retest",
+            "v1",
+            "7a76e320",
+            24091
+          ],
+          [
+            "2026-12-23T05:16:33Z",
+            "otel-demo-v3-retest",
+            "v1",
+            "058aed4e",
+            625177
+          ],
+          [
+            "2026-12-23T05:44:46Z",
+            "otel-demo-v3-retest",
+            "v2",
+            "c86bb89a",
+            18434
           ]
         ]
       }
@@ -179,6 +391,79 @@
           "spans": 122,
           "traces": 56
         }
+      },
+      "byTrace": {
+        "otel-demo-probe": {
+          "4b169e2205dd4c41bbfad672bcc1c3e1": 1,
+          "75646babd2d048c79ffd615e4be82853": 1,
+          "987deed1ae3c4c0eb0018be7d5b25f9c": 1,
+          "43fe73cfba9d4568a90e9557dbdcbba0": 2,
+          "18ffc26bd67344209ca64d758e5c3631": 4,
+          "6f6dff4d949a4df5ab6800575306332f": 3,
+          "8135b0160f4c42e4afd629c0d8e588b0": 5,
+          "cdc20c7231f244a4a92e6e58faeed5b0": 2,
+          "51d8a8f9bcc14ca9aa2e1a95fe2f497e": 1,
+          "2505d224416f47fdb6136833f1202824": 3,
+          "b66ad822e9dc496599e0309a0cf9b906": 3
+        },
+        "otel-demo-v3-retest": {
+          "34afb64f292c4ae289174015ded8ba89": 1,
+          "0d1303471d6443199ffd1a5a7a919b48": 1,
+          "9598090c1df644f9b0e89f95e9718373": 2,
+          "5c7470716d4c4cc6b078992a87d79811": 3,
+          "462a75af7f194b75acd27134c073c5ae": 3,
+          "d9b03b0119794ba0b8d9ce03ffde2e71": 1,
+          "20a83cfee89043ca836f9446ea11ba05": 1,
+          "744c2d1a0aae47ebae8da9b8042aecc8": 1,
+          "c8bb6a7898864594887da024f784ae03": 2,
+          "7a76e3202d694a90934d5a7ced454af4": 4,
+          "485ca6c897a34a238d75b47fa0168e9a": 6,
+          "871ee0064e514779b0630b2398970234": 3,
+          "058aed4e2c4741779f4a4de73476a186": 3,
+          "396ac9300d2c4953a030ac16f2501dc8": 3,
+          "7f33d6a92d154a568ee7a3da817e585d": 3,
+          "b86b428d2ff1430d9af650a387b7986c": 3,
+          "0749b1bddd89418bbad9a62dd0a04720": 3,
+          "3f48e152588c488da8552a621d95efe6": 2,
+          "428fd49cf47b4849b4a9335ef00d3a6b": 2,
+          "6507ae87420b45059766dfabbc810eb5": 2,
+          "1b3c8675f828459e902458eade22063c": 1,
+          "24ee99bced31411995f2b772cecb83f9": 1,
+          "5f6c4f5bdb164c8bbf14586290a26c15": 1,
+          "d800195c4f574d3e840d1d391c80c876": 1,
+          "570a7e090415467b9e821116cba87d28": 2,
+          "4decf06962364abdac4fe7061742fa0a": 2,
+          "2374b4e657804418ac99679acb0f2394": 3,
+          "7a4fde1c720445e3a417a02343e42130": 2,
+          "1a97e1769ef04a988c6208ac75c0bc29": 1,
+          "0a177f52f52f4ec7a5b0c04bd714d4d8": 1,
+          "ee79106d459e4482a41427915df23602": 1,
+          "a2fe4e6acd2c405e83285ec69f6f064f": 1,
+          "16752878b58a4597b6ca3876a1807879": 3,
+          "bf9a2c6059b14e5995ca84de56e5d16d": 3,
+          "3433227ff49b4ef4820d86fac2e4ec63": 3,
+          "a6a80178567f4e31ad7840bb47042053": 2,
+          "ff8d36e34fff48e0bee3dac1d1ab5473": 1,
+          "ba5a1d99fa8d40beb03d26c65073b39c": 3,
+          "0129180ca45448c092050f22e5668042": 2,
+          "7732503864b24ca0aba2bab7a49ca72f": 2,
+          "26667861e7604bae94d883891eba0560": 2,
+          "6dd1e3c5ffe34cddab021a43ae38842c": 2,
+          "ce5159f1685a4d45b95bf5a9d891260a": 3,
+          "7657ff8ddf0442c8a648f3909aa08ec1": 1,
+          "2e8eefe1a180449f98e454bda98acf75": 2,
+          "58c53f26290f42198af03bb5f9199605": 2,
+          "cf36241e3b5b443a80b7621dbb8f4dbf": 3,
+          "e21e644ef25443da8f0eb05acbf2f610": 3,
+          "51ffbd0bedd54f9d8af6a90c171e2ac2": 2,
+          "81b3ae0ea4d4434aa1bdd6f0802f6696": 3,
+          "1083591e06b7488e9bdb4d0e1b7b7ab8": 2,
+          "227437d20a40488099ad1e904342bbbe": 2,
+          "67fc0116959c4fb2afc0620340aaa160": 3,
+          "c86bb89aa9314f9d96fc73cdd7123092": 3,
+          "53e6c71985294d52a88ac9392e330230": 2,
+          "f96fdf53ae3f405b94004103f8015eb5": 2
+        }
       }
     },
     "guardTripped": {
@@ -201,9 +486,63 @@
     }
   },
   "unscoredSpans": {
-    "eval-matrix": "1 aborted dry run",
-    "otel-demo-probe": "15 pilot spans at 12:44-12:46Z on Dec 22, before the pre-registration commit (the pre-registration excludes the pilot), and 11 error spans at 14:22Z from the six runs that died on HTTP 429 (the runner retries)",
-    "otel-demo-v3-matrix": "1 smoke run",
-    "otel-demo-v3-retest": "2 failed attempts"
+    "eval-matrix": "1 aborted dry run.",
+    "otel-demo-probe": "15 spans at 12:44-12:46Z on Dec 22 are the paymentFailure pilot (3 traces, three passes, conversation ids otel-demo-paymentFailure-*), which the pre-registration excludes. 11 error spans at 14:22Z are first and second attempts of the six runs that failed with HTTP 429 (conversation ids end in -a1 and -a2).",
+    "otel-demo-v3-matrix": "1 smoke run.",
+    "otel-demo-v3-retest": "2 failed attempts."
+  },
+  "monitors": {
+    "monitor1": {
+      "detectorId": "11342256",
+      "issue": "TRACE-DETECTIVE-1",
+      "environment": null,
+      "note": "No environment filter: it watched every environment from the moment it was created.",
+      "openPeriods": [
+        [
+          "2026-12-21T10:10:43Z",
+          "2026-12-21T10:17:29Z"
+        ],
+        [
+          "2026-12-21T14:50:56Z",
+          "2026-12-21T14:59:57Z"
+        ],
+        [
+          "2026-12-22T13:54:42Z",
+          "2026-12-22T13:59:24Z"
+        ],
+        [
+          "2026-12-23T03:20:42Z",
+          "2026-12-23T03:31:35Z"
+        ],
+        [
+          "2026-12-23T03:53:22Z",
+          "2026-12-23T03:58:49Z"
+        ],
+        [
+          "2026-12-23T05:41:20Z",
+          "2026-12-23T05:52:31Z"
+        ]
+      ]
+    },
+    "monitor2": {
+      "detectorId": "11364989",
+      "issue": "TRACE-DETECTIVE-2",
+      "environment": "otel-demo-v3-retest",
+      "note": "Scoped to the Dec 23 retest environment.",
+      "openPeriods": [
+        [
+          "2026-12-23T04:03:04Z",
+          "2026-12-23T04:08:39Z"
+        ],
+        [
+          "2026-12-23T05:29:09Z",
+          "2026-12-23T05:29:23Z"
+        ],
+        [
+          "2026-12-23T05:53:12Z",
+          "2026-12-23T05:57:11Z"
+        ]
+      ]
+    }
   }
 }
